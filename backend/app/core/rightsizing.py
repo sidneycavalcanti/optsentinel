@@ -8,6 +8,8 @@ Referências que as regras seguem (VMware Aria Operations, AWS Compute Optimizer
 - Subdimensionada: CPU P95 > 80% ou RAM P95 > 90%. Superdimensionada: CPU P95 < 30% / RAM P95 < 50%.
 - Mudança gradual: no máximo metade a menos ou o dobro a mais por ciclo; mínimo 1 vCPU / 1 GB.
 - Uma VM não deve ter mais vCPUs que os núcleos físicos do host (co-scheduling/NUMA).
+- Fonte: quando a VM tem agente Zabbix (CPU/RAM medidos dentro do SO), ele tem prioridade sobre o hypervisor,
+  que mede a RAM pelo lado do host (inclui cache de disco da VM e superestima o uso).
 - Host: vCPU:pCPU até 3:1 saudável, até 5:1 atenção, acima crítico (produção); RAM alocada até 100% da
   física saudável, até 120% atenção (overcommit), acima crítico.
 """
@@ -39,7 +41,7 @@ def _series(db: Session, desde) -> dict[int, dict[str, list[tuple[int, float]]]]
     balde = (cast(epoch / BALDE_S, Integer) * BALDE_S).label("t")
     rows = db.execute(
         select(Metric.vm_id, Metric.tipo, balde, func.avg(Metric.valor))
-        .where(Metric.timestamp > desde, Metric.tipo.in_(("cpu_pct", "ram_pct")))
+        .where(Metric.timestamp > desde, Metric.tipo.in_(("cpu_pct", "ram_pct", "cpu_pct_agente", "ram_pct_agente")))
         .group_by(Metric.vm_id, Metric.tipo, balde)
     ).all()
     out: dict = {}
@@ -73,17 +75,31 @@ def analisar(db: Session, dias: int = 30) -> dict:
     incidentes = dict(db.execute(
         select(Incident.vm_id, func.count()).where(Incident.aberto_em > desde, Incident.vm_id.is_not(None))
         .group_by(Incident.vm_id)).all())
+    incidentes_host = dict(db.execute(
+        select(Incident.host_id, func.count()).where(Incident.aberto_em > desde, Incident.host_id.is_not(None))
+        .group_by(Incident.host_id)).all())
+
+    def cobertura_de(pts):
+        return (max(t for t, _ in pts) - min(t for t, _ in pts)) / 86400 if len(pts) > 1 else 0.0
 
     vms = []
     for vm in db.scalars(select(VirtualMachine).order_by(VirtualMachine.nome)):
         host = hosts.get(vm.host_id)
         s = series.get(vm.id, {})
-        pts = s.get("cpu_pct") or s.get("ram_pct") or []
-        cobertura = (max(t for t, _ in pts) - min(t for t, _ in pts)) / 86400 if len(pts) > 1 else 0.0
+        # fonte por recurso: agente Zabbix (dentro da VM) se tiver dados suficientes, senão hypervisor
+        fontes = {}
+        for r in ("cpu_pct", "ram_pct"):
+            ag = s.get(f"{r}_agente", [])
+            fontes[r] = "agente" if cobertura_de(ag) >= MIN_DIAS else "hypervisor"
+            if fontes[r] == "agente":
+                s[r] = ag
+        cobertura = max(cobertura_de(s.get("cpu_pct", [])), cobertura_de(s.get("ram_pct", [])))
         item = {
             "id": vm.id, "nome": vm.nome, "host": host.nome if host else None, "status": vm.status,
             "hypervisor": tipo_conn.get(vm.connection_id), "vcpu": vm.vcpu, "ram_gb": vm.ram_gb,
             "cobertura_dias": round(cobertura, 1), "incidentes": incidentes.get(vm.id, 0),
+            "incidentes_host": incidentes_host.get(vm.host_id, 0),
+            "fontes": {"cpu": fontes["cpu_pct"], "ram": fontes["ram_pct"]},
             "cpu": None, "ram": None, "acao": "coletando", "confianca": None, "justificativa": [], "avisos": [],
         }
         vms.append(item)
@@ -119,7 +135,7 @@ def analisar(db: Session, dias: int = 30) -> dict:
             else:
                 item["justificativa"].append(f"{chave.upper()} adequada: P95 {p95:.0f}%, pico {max(vals):.0f}%.")
 
-        if item["hypervisor"] == "proxmox" and item["ram"] and item["ram"]["acao"] != "manter":
+        if item["hypervisor"] == "proxmox" and fontes["ram_pct"] == "hypervisor" and item["ram"] and item["ram"]["acao"] != "manter":
             item["avisos"].append("O Proxmox mede a RAM pelo lado do host (inclui cache de disco da VM). Confirme o uso real "
                                   "dentro da VM, ou instale qemu-guest-agent + balloon, antes de mudar a RAM.")
         if item["incidentes"] and "aumentar" in acoes:

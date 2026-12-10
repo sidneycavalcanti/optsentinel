@@ -39,13 +39,16 @@ def test_capacidade_endpoint():
             db.add_all([Metric(timestamp=t, vm_id=ocioso.id, tipo="cpu_pct", valor=5),
                         Metric(timestamp=t, vm_id=ocioso.id, tipo="ram_pct", valor=20),
                         Metric(timestamp=t, vm_id=cheio.id, tipo="cpu_pct", valor=92),
-                        Metric(timestamp=t, vm_id=cheio.id, tipo="ram_pct", valor=60)])
+                        Metric(timestamp=t, vm_id=cheio.id, tipo="ram_pct", valor=60),
+                        Metric(timestamp=t, vm_id=cheio.id, tipo="ram_pct_agente", valor=95)])  # agente Zabbix
         db.commit()
 
     r = TestClient(app).get("/api/capacity?dias=30").json()
     vms = {v["nome"]: v for v in r["vms"]}
     assert vms["cap-cheia"]["acao"] == "aumentar" and vms["cap-cheia"]["cpu"]["recomendado"] == 3
     assert vms["cap-ociosa"]["acao"] == "reduzir"
+    assert vms["cap-cheia"]["fontes"] == {"cpu": "hypervisor", "ram": "agente"}  # agente tem prioridade
+    assert vms["cap-cheia"]["ram"]["p95"] == 95 and vms["cap-cheia"]["ram"]["acao"] == "aumentar"
     assert vms["cap-ociosa"]["cpu"]["recomendado"] == 4 and vms["cap-ociosa"]["ram"]["recomendado"] == 8
     assert vms["cap-ociosa"]["confianca"] == "baixa"
     assert any("Proxmox" in a for a in vms["cap-ociosa"]["avisos"])

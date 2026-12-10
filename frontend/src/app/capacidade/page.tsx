@@ -11,10 +11,12 @@ import { STATUS, StatusBadge } from "@/components/status";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 type Recurso = { media: number; p95: number; pico: number; atual: number; recomendado: number; acao: Acao };
+type Fonte = "agente" | "hypervisor";
 type Acao = "aumentar" | "reduzir" | "manter" | "desligada" | "coletando";
 type VMCap = {
   id: number; nome: string; host: string | null; status: string; hypervisor: string | null;
-  vcpu: number; ram_gb: number; cobertura_dias: number; incidentes: number;
+  vcpu: number; ram_gb: number; cobertura_dias: number; incidentes: number; incidentes_host: number;
+  fontes: { cpu: Fonte; ram: Fonte };
   cpu: Recurso | null; ram: Recurso | null; acao: Acao; confianca: "alta" | "media" | "baixa" | null;
   justificativa: string[]; avisos: string[];
 };
@@ -78,6 +80,8 @@ export default function CapacidadePage() {
         <Kpi titulo="vCPU liberáveis" valor={r?.vcpu_liberaveis} extra={r?.vcpu_necessarias ? `faltam ${r.vcpu_necessarias} em outras VMs` : undefined} saude="sem_dados" icon={ArrowDown} />
         <Kpi titulo="RAM liberável" valor={r ? `${r.ram_liberavel_gb} GB` : undefined} extra={r?.ram_necessaria_gb ? `faltam ${r.ram_necessaria_gb} GB em outras VMs` : undefined} saude="sem_dados" icon={ArrowDown} />
       </section>
+
+      {dados && <Fontes vms={dados.vms} />}
 
       {dados && dados.hosts.length > 0 && (
         <section className="space-y-3">
@@ -215,7 +219,44 @@ function Grafico({ titulo, unidade, dados }: { titulo: string; unidade: string; 
   );
 }
 
-function Linha({ nome, r, unid }: { nome: string; r: Recurso | null; unid: string }) {
+const HV: Record<string, string> = { proxmox: "Proxmox", vmware: "vCenter", hyperv: "Hyper-V" };
+
+/** De onde vieram os números: agente Zabbix (dentro da VM) e/ou hypervisor, e quantos incidentes do Zabbix entraram. */
+function Fontes({ vms }: { vms: VMCap[] }) {
+  const ligadas = vms.filter((v) => v.status === "ligada");
+  const agente = ligadas.filter((v) => v.fontes.cpu === "agente" || v.fontes.ram === "agente");
+  const incVm = vms.reduce((n, v) => n + v.incidentes, 0);
+  const porHost = new Map(vms.map((v) => [v.host, v.incidentes_host]));
+  const incHost = Array.from(porHost.values()).reduce((n, x) => n + x, 0);
+  const hvs = Array.from(new Set(vms.map((v) => HV[v.hypervisor ?? ""] ?? v.hypervisor))).join(", ");
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <CardTitle className="text-base">Fontes de dados desta análise</CardTitle>
+      </CardHeader>
+      <CardContent className="grid gap-4 text-sm sm:grid-cols-3">
+        <div>
+          <p className="font-medium">Hypervisor ({hvs || "—"})</p>
+          <p className="text-muted-foreground">Inventário, tamanho alocado e uso de {ligadas.length - agente.length} VM(s) ligada(s).</p>
+        </div>
+        <div>
+          <p className="font-medium">Agente Zabbix (dentro da VM)</p>
+          <p className="text-muted-foreground">
+            {agente.length
+              ? `CPU/RAM reais de ${agente.map((v) => v.nome).join(", ")}: substituem a medição do hypervisor.`
+              : "Nenhuma VM com agente casada. Configure o Zabbix e os nomes em Configurações."}
+          </p>
+        </div>
+        <div>
+          <p className="font-medium">Incidentes do Zabbix</p>
+          <p className="text-muted-foreground">{incVm} nas VMs e {incHost} nos hosts no período; entram na justificativa e na saúde.</p>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function Linha({ nome, r, unid, fonte, hv }: { nome: string; r: Recurso | null; unid: string; fonte: Fonte; hv: string | null }) {
   if (!r) return null;
   const a = ACAO[r.acao];
   return (
@@ -223,7 +264,10 @@ function Linha({ nome, r, unid }: { nome: string; r: Recurso | null; unid: strin
       <span className="text-muted-foreground">{nome}</span>
       <div className="space-y-1">
         <Barra pct={r.p95} saude={r.p95 >= 90 ? "critico" : r.p95 >= 75 ? "atencao" : "ok"} />
-        <p className="text-xs text-muted-foreground">média {r.media}% · P95 {r.p95}% · pico {r.pico}%</p>
+        <p className="text-xs text-muted-foreground">
+          média {r.media}% · P95 {r.p95}% · pico {r.pico}% ·{" "}
+          <span className={fonte === "agente" ? "text-primary" : undefined}>{fonte === "agente" ? "agente Zabbix" : HV[hv ?? ""] ?? "hypervisor"}</span>
+        </p>
       </div>
       <span className={cn("flex items-center gap-1.5 font-medium", a.cls)}>
         {fmt(r.atual, unid)}
@@ -242,7 +286,8 @@ function VMCard({ v }: { v: VMCap }) {
           <Link href={`/vm/${v.id}`} className="font-medium hover:underline">{v.nome}</Link>
           <p className="text-xs text-muted-foreground">
             {v.host ?? "—"} · {v.vcpu} vCPU · {v.ram_gb} GB · {v.cobertura_dias} dias de dados
-            {v.incidentes > 0 && ` · ${v.incidentes} incidente(s)`}
+            {v.incidentes > 0 && ` · ${v.incidentes} incidente(s) na VM`}
+            {v.incidentes_host > 0 && ` · ${v.incidentes_host} no host`}
           </p>
         </div>
         <div className="text-right">
@@ -252,8 +297,8 @@ function VMCard({ v }: { v: VMCap }) {
           {v.confianca && <p className="text-xs text-muted-foreground">confiança {v.confianca}</p>}
         </div>
       </div>
-      <Linha nome="CPU" r={v.cpu} unid="vCPU" />
-      <Linha nome="RAM" r={v.ram} unid="GB" />
+      <Linha nome="CPU" r={v.cpu} unid="vCPU" fonte={v.fontes.cpu} hv={v.hypervisor} />
+      <Linha nome="RAM" r={v.ram} unid="GB" fonte={v.fontes.ram} hv={v.hypervisor} />
       <ul className="space-y-1 text-sm text-muted-foreground">
         {v.justificativa.map((j) => <li key={j}>{j}</li>)}
       </ul>

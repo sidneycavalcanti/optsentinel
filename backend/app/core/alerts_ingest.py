@@ -1,10 +1,10 @@
 """Ingestão de incidentes externos (webhook genérico, Zabbix) -> tabela Incident, associados à VM/host."""
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from app.core.models import Host, Incident, VirtualMachine, agora
+from app.core.models import Host, Incident, Metric, VirtualMachine, agora
 
 # Vocabulário de várias ferramentas -> info | atencao | critico (mesmas cores de status do app)
 _CRITICO = {"critico", "crítico", "critical", "disaster", "desastre", "high", "alta", "5", "4"}
@@ -68,3 +68,22 @@ def sync_zabbix(db: Session, client, mapa: dict[str, str] | None = None) -> int:
         inc.vm_id, inc.host_id = associar(db, trocar([inc.alvo]))
     db.commit()
     return len(eventos)
+
+
+def sync_zabbix_metricas(db: Session, client, mapa: dict[str, str] | None = None, dias: int = 30) -> int:
+    """CPU/RAM medidas pelo agente Zabbix dentro das VMs -> Metric (tipos *_agente). Devolve pontos gravados."""
+    mapa = mapa or {}
+    total = 0
+    for it in client.itens_agente():
+        vm_id, _ = associar(db, [mapa.get(a.lower(), a) for a in it["alvos"]] + it["alvos"])
+        if not vm_id:
+            continue
+        ultimo = db.scalar(select(func.max(Metric.timestamp)).where(Metric.vm_id == vm_id, Metric.tipo == it["tipo"]))
+        if ultimo and ultimo.tzinfo is None:
+            ultimo = ultimo.replace(tzinfo=timezone.utc)
+        desde = ultimo + timedelta(minutes=5) if ultimo else agora() - timedelta(days=dias)
+        pts = client.historico(it["itemid"], it["value_type"], desde)
+        db.add_all(Metric(timestamp=t, vm_id=vm_id, tipo=it["tipo"], valor=v) for t, v in pts)
+        total += len(pts)
+    db.commit()
+    return total

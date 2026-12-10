@@ -58,3 +58,26 @@ class ZabbixClient:
             "aberto_em": ts(e["clock"]),
             "resolvido_em": ts(recuperacao[e["r_eventid"]]) if e.get("r_eventid") in recuperacao else None,
         } for e in evs]
+
+    # Medição de dentro do SO (agente Zabbix). O hypervisor vê a RAM pelo lado do host (inclui cache de disco
+    # da VM); o agente vê o uso real. Itens padrão dos templates "Linux/Windows by Zabbix agent".
+    CHAVES = {"system.cpu.util": "cpu_pct_agente", "vm.memory.util": "ram_pct_agente"}
+
+    def itens_agente(self) -> list[dict]:
+        """[{itemid, tipo, alvos}] dos hosts que têm CPU/RAM pelo agente."""
+        itens = self._call("item.get", {"output": ["itemid", "key_", "value_type"], "selectHosts": ["host", "name"],
+                                        "templated": False, "monitored": True, "filter": {"key_": list(self.CHAVES)}})
+        return [{"itemid": i["itemid"], "value_type": int(i["value_type"]), "tipo": self.CHAVES[i["key_"]],
+                 "alvos": [x for h in i["hosts"] for x in (h["name"], h["host"])]} for i in itens]
+
+    def historico(self, itemid: str, value_type: int, desde: datetime, balde_s: int = 300) -> list[tuple[datetime, float]]:
+        """Média por balde de `balde_s`, só baldes já fechados (sem duplicar na próxima busca)."""
+        pts = self._call("history.get", {"output": ["clock", "value"], "itemids": [itemid], "history": value_type,
+                                         "time_from": int(desde.timestamp()), "sortfield": "clock"})
+        fim = int(datetime.now(timezone.utc).timestamp()) // balde_s * balde_s
+        somas: dict[int, list[float]] = {}
+        for p in pts:
+            b = int(p["clock"]) // balde_s * balde_s
+            if b < fim:
+                somas.setdefault(b, []).append(float(p["value"]))
+        return [(datetime.fromtimestamp(b, timezone.utc), sum(v) / len(v)) for b, v in sorted(somas.items())]

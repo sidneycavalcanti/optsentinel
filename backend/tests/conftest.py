@@ -7,6 +7,7 @@ from cryptography.fernet import Fernet
 os.environ["ENCRYPTION_KEY"] = Fernet.generate_key().decode()
 os.environ["DATABASE_URL"] = f"sqlite:///{tempfile.mkdtemp()}/test.db"
 os.environ["SCHEDULER_ENABLED"] = "false"
+os.environ["AUTH_ENABLED"] = "false"  # test_auth.py liga de novo
 os.environ["WEBHOOK_TOKEN"] = "segredo-teste"
 
 import pytest  # noqa: E402

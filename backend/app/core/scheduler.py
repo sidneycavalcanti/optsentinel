@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.connectors import CONNECTORS
 from app.connectors.base import HypervisorConnector
-from app.core.alerts_ingest import sync_zabbix
+from app.core.alerts_ingest import sync_zabbix, sync_zabbix_metricas
 from app.core.app_settings import gravar, zabbix_config
 from app.core.config import settings
 from app.core.crypto import decrypt_json
@@ -95,8 +95,9 @@ def sync_zabbix_config(db, cfg: dict) -> int:
     """Puxa do Zabbix e guarda última sincronização/erro (mostrados em /settings). Não levanta."""
     status = {"ultima_sincronizacao": None, "ultimo_erro": None, "eventos": 0}
     try:
-        status["eventos"] = sync_zabbix(db, ZabbixClient(cfg["url"], cfg["token"], cfg.get("verificar_ssl", True)),
-                                       cfg.get("mapa"))
+        client = ZabbixClient(cfg["url"], cfg["token"], cfg.get("verificar_ssl", True))
+        status["eventos"] = sync_zabbix(db, client, cfg.get("mapa"))
+        status["pontos_agente"] = sync_zabbix_metricas(db, client, cfg.get("mapa"))
         status["ultima_sincronizacao"] = datetime.now(timezone.utc).isoformat()
     except Exception as e:
         db.rollback()

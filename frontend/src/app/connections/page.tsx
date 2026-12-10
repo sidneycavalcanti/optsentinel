@@ -6,6 +6,7 @@ import { StatusBadge } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Senha } from "@/components/ui/senha";
 import { Label } from "@/components/ui/label";
 
 // Campos que mudam por hypervisor; o resto do formulário é igual pra todos.
@@ -160,7 +161,7 @@ function Campo({ id, label, ...props }: { id: string; label: string } & React.In
   return (
     <div className="space-y-1.5">
       <Label htmlFor={id}>{label}</Label>
-      <Input id={id} {...props} />
+      {props.type === "password" ? <Senha id={id} {...props} /> : <Input id={id} {...props} />}
     </div>
   );
 }

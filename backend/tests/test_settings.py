@@ -20,6 +20,9 @@ class FakeZabbix:
     def eventos(self, desde=None, ids=None):
         return []
 
+    def itens_agente(self):
+        return []
+
 
 def test_config_zabbix_pela_interface(monkeypatch):
     monkeypatch.setattr(rotas, "ZabbixClient", FakeZabbix)

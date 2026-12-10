@@ -9,6 +9,7 @@ class Settings(BaseSettings):
     encryption_key: str
     metrics_poll_interval_minutes: int = 5
     scheduler_enabled: bool = True
+    auth_enabled: bool = True  # login obrigatório nas rotas /api (desligar só em teste)
 
     # Webhook de incidentes: sem token configurado, o endpoint recusa tudo.
     webhook_token: str | None = None

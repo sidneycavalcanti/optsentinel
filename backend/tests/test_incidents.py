@@ -108,3 +108,29 @@ def test_zabbix_mapa_de_nomes():
         sync_zabbix(db, client, {"app-202": "ERP-Hotel"})  # mapa definido depois: re-associa
         db.refresh(inc)
         assert inc.vm_id
+
+
+def test_zabbix_metricas_do_agente():
+    from datetime import datetime, timezone
+    from app.core.alerts_ingest import sync_zabbix_metricas
+    from app.core.models import Metric
+    agora_s = int(datetime.now(timezone.utc).timestamp())
+
+    def zabbix(req: httpx.Request):
+        b = json.loads(req.content)
+        if b["method"] == "apiinfo.version":
+            return httpx.Response(200, json={"result": "7.0.5"})
+        if b["method"] == "item.get":
+            return httpx.Response(200, json={"result": [
+                {"itemid": "9", "key_": "vm.memory.util", "value_type": "0", "hosts": [{"host": "app-202", "name": "app-202"}]},
+                {"itemid": "8", "key_": "system.cpu.util", "value_type": "0", "hosts": [{"host": "sem-vm", "name": "sem-vm"}]}]})
+        base = (agora_s - 3600) // 300 * 300  # 2 pontos no mesmo balde de 5 min + 1 no balde aberto (ignorado)
+        return httpx.Response(200, json={"result": [{"clock": str(base + 10), "value": "40"}, {"clock": str(base + 70), "value": "60"},
+                                                    {"clock": str(agora_s), "value": "99"}]})
+
+    client = ZabbixClient("https://zbx.local", "tok")
+    client.http = httpx.Client(transport=httpx.MockTransport(zabbix))
+    with SessionLocal() as db:
+        assert sync_zabbix_metricas(db, client, {"app-202": "ERP-Hotel"}) == 1
+        m = db.query(Metric).filter_by(tipo="ram_pct_agente").one()
+        assert m.valor == 50

@@ -6,6 +6,8 @@ import { StatusBadge } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Senha } from "@/components/ui/senha";
+import { CardSenha, CardSSO } from "./acesso";
 import { Label } from "@/components/ui/label";
 
 type ZabbixCfg = {
@@ -16,7 +18,7 @@ type ZabbixCfg = {
   ativo: boolean;
   mapa: Record<string, string>;
   versao?: string;
-  status: { ultima_sincronizacao: string | null; ultimo_erro: string | null; eventos: number } | null;
+  status: { ultima_sincronizacao: string | null; ultimo_erro: string | null; eventos: number; pontos_agente?: number } | null;
 };
 
 const lerMapa = (txt: string) =>
@@ -79,8 +81,8 @@ export default function SettingsPage() {
             <StatusBadge saude={saude} />
           </div>
           <CardDescription>
-            Os problemas do Zabbix viram incidentes, ligados à VM de mesmo nome (ou IP). Busca a cada ciclo de coleta; na
-            primeira vez traz os últimos 7 dias.
+            Os problemas do Zabbix viram incidentes, e a CPU/RAM medidas pelo agente dentro das VMs entram na análise de
+            capacidade (no lugar da medição do hypervisor). Busca a cada ciclo; na primeira vez traz 7 dias de incidentes e 30 de métricas.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-5">
@@ -92,6 +94,7 @@ export default function SettingsPage() {
               {st?.ultima_sincronizacao && (
                 <p>
                   Última busca: {new Date(st.ultima_sincronizacao).toLocaleString("pt-BR")} · {st.eventos} evento(s)
+                  {st.pontos_agente !== undefined && ` · ${st.pontos_agente} ponto(s) de métrica do agente`}
                 </p>
               )}
               {st?.ultimo_erro && <p className="break-all text-status-critico">{st.ultimo_erro}</p>}
@@ -107,10 +110,8 @@ export default function SettingsPage() {
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="token">Token de API</Label>
-              <Input
+              <Senha
                 id="token"
-                type="password"
-                autoComplete="off"
                 value={form.token}
                 onChange={(e) => setForm({ ...form, token: e.target.value })}
                 placeholder={cfg?.configurado ? "•••••• (deixe vazio para manter o atual)" : ""}
@@ -165,6 +166,9 @@ export default function SettingsPage() {
           </form>
         </CardContent>
       </Card>
+
+      <CardSSO />
+      <CardSenha />
     </div>
   );
 }
