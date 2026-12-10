@@ -18,12 +18,17 @@ ROTAS = {
          "maxdisk": 8 * GB, "status": "stopped"},
         {"type": "qemu", "vmid": 900, "name": "tpl", "node": "pve1", "template": 1, "status": "stopped"},
     ],
+    "nodes/pve1/qemu/100/config": {"sockets": 2, "cores": 2, "memory": 8192, "balloon": 8192},
+    "nodes/pve1/qemu/100/pending": [{"key": "memory", "value": 8192, "pending": 4096}],
     "nodes/pve1/qemu/100/rrddata": [
         {"time": T0 - 60},  # ponto vazio
         {"time": T0, "cpu": 0.255, "mem": 2 * GB, "maxmem": 8 * GB, "diskread": 1e6, "diskwrite": 1e6,
          "netin": 125_000, "netout": 125_000},
     ],
 }
+
+
+PUTS = []
 
 
 class FakeAPI:
@@ -38,6 +43,9 @@ class FakeAPI:
 
     def get(self, **_):
         return ROTAS[self.caminho]
+
+    def put(self, **kw):
+        PUTS.append((self.caminho, kw))
 
 
 def test_proxmox_connector(monkeypatch):
@@ -60,3 +68,9 @@ def test_proxmox_connector(monkeypatch):
     assert pts == {"cpu_pct": 25.5, "ram_pct": 25.0, "disk_mbs": 2.0, "net_mbps": 2.0}
     # nada novo depois do último ponto
     assert c.get_vm_metrics("qemu/100", datetime.fromtimestamp(T0, timezone.utc)) == []
+
+    # reconfigure: 3 vCPU não divide em 2 sockets -> 1x3; balloon acompanha a RAM; VM ligada fica "pending"
+    assert c.reconfigure("qemu/100", 3, 4) is True
+    assert PUTS[-1] == ("nodes/pve1/qemu/100/config", {"memory": 4096, "sockets": 1, "cores": 3, "balloon": 4096})
+    assert c.reconfigure("lxc/101", 2, None) is False
+    assert PUTS[-1] == ("nodes/pve1/lxc/101/config", {"cores": 2})

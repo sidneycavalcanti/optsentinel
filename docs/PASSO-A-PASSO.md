@@ -14,10 +14,11 @@ Detalhes técnicos de cada decisão estão em [`ARCHITECTURE.md`](ARCHITECTURE.m
 | Pós-Fase 2 — Zabbix na análise | pronta | CPU/RAM medidas pelo agente Zabbix dentro da VM substituem a medição do hypervisor no dimensionamento |
 | Fase 4 (adiantada) — Login | pronta | Login obrigatório (usuário/senha local) + SSO OpenID Connect: Microsoft 365/Entra ID, Google, Keycloak... |
 | 3 — IA: análise automática + chat | pronta | LiteLLM, Ollama, Open WebUI, OpenAI (API compatível) ou Claude (API Anthropic); análise do ambiente com sugestões de melhoria ao conectar e todo dia; chat do Assistente com análise detalhada por VM |
-| 3 — Recomendações acionáveis, 3.5 impacto, auto-apply | a fazer | Botão "Executar agora", cálculo de impacto e aplicação automática no hypervisor |
+| 3 — Recomendações acionáveis + 3.5 impacto | pronta | Card "Recomendações de ajuste" no dashboard e na VM: impacto no host, risco, "Executar agora" (aplica no hypervisor com aprovação registrada) e "Rejeitar" |
+| 3 — Auto-apply + trava de segurança | a fazer | Política por VM para aplicar sozinho, com reversão automática se surgir incidente |
 | 4 — Polimento, relatórios, filtros por site | a fazer | — |
 
-Testes do backend: `cd backend && python -m pytest` (15 testes, conectores, Zabbix e IA mockados).
+Testes do backend: `cd backend && python -m pytest` (17 testes, conectores, Zabbix e IA mockados).
 
 ## 1. Instalar no servidor (Docker)
 
@@ -89,7 +90,7 @@ emissor (ex.: `https://accounts.google.com`); o resto é igual.
 
 Menu **Conexões** → escolha o tipo.
 
-- **Proxmox VE**: host (IP ou nome) e porta `8006`, usuário `usuario@pam` e senha, ou (recomendado) um API token: usuário `usuario@realm!nome-do-token` e, no campo senha, o segredo do token. O papel `PVEAuditor` basta para leitura. Desmarque "Verificar SSL" se o certificado for o autoassinado padrão. Na primeira coleta é importado o histórico que o Proxmox já guarda no RRD (até 30 dias, em pontos de 30 min), então a página de capacidade já sai com dados.
+- **Proxmox VE**: host (IP ou nome) e porta `8006`, usuário `usuario@pam` e senha, ou (recomendado) um API token: usuário `usuario@realm!nome-do-token` e, no campo senha, o segredo do token. O papel `PVEAuditor` basta para leitura; para usar "Executar agora" o token precisa também de `VM.Config.CPU` e `VM.Config.Memory` (ex.: papel `PVEVMAdmin`), senão a execução falha com 403 e o erro aparece no card. Desmarque "Verificar SSL" se o certificado for o autoassinado padrão. Na primeira coleta é importado o histórico que o Proxmox já guarda no RRD (até 30 dias, em pontos de 30 min), então a página de capacidade já sai com dados.
 - **VMware vCenter/ESXi**: host, porta `443`, usuário e senha de leitura.
 - **Hyper-V**: host com WinRM habilitado (porta `5985`/`5986`), usuário administrador local ou de domínio.
 
@@ -124,6 +125,17 @@ Menu **Capacidade** mostra, para cada VM: tamanho atual → recomendado, média,
 VMs usam a medição do agente Zabbix e quantos incidentes do Zabbix entraram (nas VMs e nos hosts). Em cada VM, ao
 lado de média/P95/pico, aparece a fonte daquele recurso: **agente Zabbix** (destacado) ou o nome do hypervisor.
 Quando há pelo menos 1 dia de dados do agente, ele tem prioridade. Incidentes do período entram na justificativa.
+
+## 5.1 Recomendações de ajuste (Executar agora)
+
+A cada coleta (e no botão **Recalcular**) o dimensionamento da página Capacidade vira recomendações no card **Recomendações de ajuste** do Dashboard e da página da VM. Cada uma já vem com o **impacto calculado** sobre o host (RAM alocada e razão vCPU:pCPU antes → depois, reinício necessário) e um **risco** (baixo/médio/alto).
+
+- **Bloqueada**: o host não tem RAM livre (ou núcleos) para o novo tamanho, com o motivo escrito ("host X só tem 2 GB livres, faltam 4 GB"). Não pode ser executada.
+- **Executar agora** → **Confirmar no hypervisor**: registra quem aprovou e quando, e só depois aplica (`qm set` no Proxmox, `ReconfigVM_Task` no vCenter, `Set-VMProcessor`/`Set-VMMemory` no Hyper-V). O Optsentinel **nunca reinicia a VM**:
+  - Proxmox sem hotplug de CPU/memória: a mudança fica pendente e o status vira "Aplica no próximo reinício".
+  - vCenter sem hot-add e Hyper-V (CPU): o hypervisor recusa com a VM ligada; o erro aparece no card (status "Falhou"). Desligue a VM numa janela e execute de novo, ou aplique manualmente.
+- **Rejeitar** também fica registrado. Depois de aplicar ou rejeitar, a VM não recebe nova sugestão por 7 dias.
+- **Histórico** mostra as aplicadas, rejeitadas e com falha (trilha de auditoria).
 
 ## 6. Conectar uma IA (análise e Assistente)
 

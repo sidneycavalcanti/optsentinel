@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import uuid
 from datetime import datetime
 
 import winrm
@@ -69,6 +70,16 @@ class HyperVConnector(HypervisorConnector):
                 so=None, status=STATUS.get(v["Estado"], v["Estado"].lower()), ip=v.get("Ip"),
             ))
         return out
+
+    def reconfigure(self, vm_external_id: str, novo_vcpu: int | None, nova_ram_gb: float | None) -> bool:
+        # Set-VMProcessor exige VM desligada; memória estática muda ligada no Windows Server 2016+
+        ps = [f"$vm = Get-VM -Id '{uuid.UUID(vm_external_id)}'"]  # UUID valida o id (vai dentro do script)
+        if novo_vcpu:
+            ps.append(f"Set-VMProcessor -VM $vm -Count {int(novo_vcpu)}")
+        if nova_ram_gb:
+            ps.append(f"Set-VMMemory -VM $vm -StartupBytes {int(nova_ram_gb * 1024) * 1024 * 1024}")
+        self._ps("; ".join(ps))
+        return False
 
     def get_vm_metrics(self, vm_external_id: str, since: datetime) -> list[MetricPoint]:
         if vm_external_id not in self._uso:

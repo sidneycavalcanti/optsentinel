@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ArrowLeft, Cpu, HardDrive, MemoryStick, Network, Server, Sparkles } from "lucide-react";
 import { api, type Incidente, type PontoHistorico, type TipoMetrica, type VM } from "@/lib/api";
 import { MetricChart } from "@/components/metric-chart";
+import { Recomendacoes } from "@/components/recomendacoes";
 import { SEVERIDADE, StatusBadge } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -110,6 +111,8 @@ export default function VmPage({ params }: { params: { id: string } }) {
           <MetricChart key={g.tipo} {...g} dados={serie} incidentes={incidentes} horas={horas} />
         ))}
       </div>
+
+      <Recomendacoes vmId={vm.id} />
 
       <Card>
         <CardHeader>

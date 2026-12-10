@@ -108,6 +108,12 @@ class Recommendation(Base):
     aprovado_por: Mapped[str | None] = mapped_column(String(64))
     aprovado_em: Mapped[datetime | None]
     aplicado_em: Mapped[datetime | None]
+    # auditoria: tamanho antes/depois e erro do hypervisor, se a execução falhou
+    vcpu_antes: Mapped[int | None]
+    ram_antes_gb: Mapped[float | None]
+    vcpu_novo: Mapped[int | None]
+    ram_nova_gb: Mapped[float | None]
+    erro: Mapped[str | None] = mapped_column(Text)
 
 
 class AppSetting(Base):

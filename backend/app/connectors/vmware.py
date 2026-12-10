@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 from pyVim.connect import Disconnect, SmartConnect
+from pyVim.task import WaitForTask
 from pyVmomi import vim, vmodl
 
 from app.connectors.base import HostData, HypervisorConnector, MetricPoint, VMData
@@ -94,6 +95,16 @@ class VMwareConnector(HypervisorConnector):
                 ip=p.get("guest.ipAddress"),
             ))
         return out
+
+    def reconfigure(self, vm_external_id: str, novo_vcpu: int | None, nova_ram_gb: float | None) -> bool:
+        # sem hot-add habilitado o vCenter recusa com a VM ligada; o erro volta para a tela
+        spec = vim.vm.ConfigSpec()
+        if novo_vcpu:
+            spec.numCPUs = novo_vcpu
+        if nova_ram_gb:
+            spec.memoryMB = int(nova_ram_gb * 1024)
+        WaitForTask(vim.VirtualMachine(vm_external_id, self.si._stub).ReconfigVM_Task(spec=spec))
+        return False
 
     def get_vm_metrics(self, vm_external_id: str, since: datetime) -> list[MetricPoint]:
         pm = self.si.RetrieveContent().perfManager

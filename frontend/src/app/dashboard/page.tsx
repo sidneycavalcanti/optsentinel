@@ -6,6 +6,7 @@ import { Cpu, MemoryStick, RefreshCw, Search, Server } from "lucide-react";
 import { api, type Saude, type VM } from "@/lib/api";
 import { STATUS, StatusBadge, UsageBar } from "@/components/status";
 import { AnaliseIA } from "@/components/analise-ia";
+import { Recomendacoes } from "@/components/recomendacoes";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -110,7 +111,8 @@ export default function DashboardPage() {
         })}
       </section>
 
-      {/* 2. Análise e sugestões da IA */}
+      {/* 2. Ajustes que esperam decisão, depois a análise da IA */}
+      <Recomendacoes />
       <AnaliseIA />
 
       <section className="space-y-3">

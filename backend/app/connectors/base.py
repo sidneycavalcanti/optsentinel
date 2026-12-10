@@ -79,7 +79,8 @@ class HypervisorConnector(ABC):
         """Fase 3.5 — implementar por hypervisor quando a execução automática for construída."""
         raise NotImplementedError
 
-    def reconfigure(self, vm_external_id: str, novo_vcpu: int | None, nova_ram_gb: float | None) -> None:
-        """Fase 3 — aplica o redimensionamento de verdade. Nunca chamar sem aprovação registrada
-        (manual ou de política automática) e sem o impacto já calculado. Ver docs/ARCHITECTURE.md."""
+    def reconfigure(self, vm_external_id: str, novo_vcpu: int | None, nova_ram_gb: float | None) -> bool:
+        """Aplica o redimensionamento de verdade (None = não muda). Nunca chamar sem aprovação registrada
+        (manual ou de política automática) e sem o impacto já calculado: só core/recomendacoes.aprovar chama.
+        Nunca reinicia a VM. Devolve True se a mudança ficou pendente até o próximo reinício."""
         raise NotImplementedError

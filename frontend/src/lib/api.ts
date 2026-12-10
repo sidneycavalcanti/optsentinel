@@ -69,3 +69,26 @@ export type Connection = {
   ultimo_erro: string | null;
   criado_em: string;
 };
+
+export type Recomendacao = {
+  id: number;
+  vm_id: number;
+  vm: string;
+  host: string;
+  acao: "aumentar" | "reduzir";
+  justificativa: string;
+  confianca: number;
+  status: "pendente" | "bloqueada" | "aprovada" | "aplicada" | "aguardando_reinicio" | "falhou" | "rejeitada";
+  impacto_resumo: string | null;
+  nivel_risco: "baixo" | "medio" | "alto" | null;
+  requer_reboot: boolean | null;
+  aprovado_por: string | null;
+  aprovado_em: string | null;
+  aplicado_em: string | null;
+  criado_em: string;
+  vcpu_antes: number | null;
+  ram_antes_gb: number | null;
+  vcpu_novo: number | null;
+  ram_nova_gb: number | null;
+  erro: string | null;
+};

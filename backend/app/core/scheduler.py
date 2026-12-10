@@ -83,6 +83,12 @@ def collect_all() -> None:
     with SessionLocal() as db:
         for conn in db.scalars(select(HypervisorConnection).where(HypervisorConnection.ativo)).all():
             sync_connection(db, conn)
+        try:
+            from app.core.recomendacoes import sincronizar
+            sincronizar(db)
+        except Exception:
+            db.rollback()
+            log.exception("falha ao gerar recomendações")
 
 
 def collect_zabbix() -> None:

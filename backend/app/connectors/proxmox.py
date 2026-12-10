@@ -69,6 +69,29 @@ class ProxmoxConnector(HypervisorConnector):
             ))
         return out
 
+    def reconfigure(self, vm_external_id: str, novo_vcpu: int | None, nova_ram_gb: float | None) -> bool:
+        if vm_external_id not in self._node_da_vm:
+            self.list_vms()
+        base = f"nodes/{self._node_da_vm[vm_external_id]}/{vm_external_id}"
+        params: dict = {}
+        if nova_ram_gb:
+            params["memory"] = int(nova_ram_gb * 1024)  # MiB
+        if vm_external_id.startswith("lxc/"):  # container muda a quente
+            if novo_vcpu:
+                params["cores"] = novo_vcpu
+            self.api(f"{base}/config").put(**params)
+            return False
+        cfg = self.api(f"{base}/config").get()
+        if novo_vcpu:
+            sockets = int(cfg.get("sockets", 1))
+            sockets = sockets if novo_vcpu % sockets == 0 else 1
+            params.update(sockets=sockets, cores=novo_vcpu // sockets)
+        if nova_ram_gb and int(cfg.get("balloon", 0)) > params["memory"]:
+            params["balloon"] = params["memory"]
+        # VM ligada sem hotplug de cpu/memory: o Proxmox guarda como "pending" e aplica no próximo boot
+        self.api(f"{base}/config").put(**params)
+        return any("pending" in i for i in self.api(f"{base}/pending").get())
+
     def get_vm_metrics(self, vm_external_id: str, since: datetime) -> list[MetricPoint]:
         if vm_external_id not in self._node_da_vm:
             self.list_vms()
