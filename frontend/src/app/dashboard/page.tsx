@@ -5,6 +5,7 @@ import { Card as TremorCard, Metric, Text } from "@tremor/react";
 import { Cpu, MemoryStick, RefreshCw, Search, Server } from "lucide-react";
 import { api, type Saude, type VM } from "@/lib/api";
 import { STATUS, StatusBadge, UsageBar } from "@/components/status";
+import { AnaliseIA } from "@/components/analise-ia";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -108,6 +109,9 @@ export default function DashboardPage() {
           );
         })}
       </section>
+
+      {/* 2. Análise e sugestões da IA */}
+      <AnaliseIA />
 
       <section className="space-y-3">
         <h2 className="text-lg font-semibold">Precisa de atenção</h2>

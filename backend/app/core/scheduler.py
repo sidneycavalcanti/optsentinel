@@ -3,6 +3,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 
 from apscheduler.schedulers.background import BackgroundScheduler
+from apscheduler.triggers.cron import CronTrigger
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -107,11 +108,21 @@ def sync_zabbix_config(db, cfg: dict) -> int:
     return status["eventos"]
 
 
+def analise_ia_diaria() -> None:
+    from app.ai.assistente import config, gerar_analise
+    with SessionLocal() as db:
+        if config(db):
+            gerar_analise(db)
+
+
 def start_scheduler() -> BackgroundScheduler:
     sched = BackgroundScheduler()
     opts = dict(trigger="interval", minutes=settings.metrics_poll_interval_minutes,
                 next_run_time=datetime.now(timezone.utc), max_instances=1, coalesce=True)
     sched.add_job(collect_all, **opts)
     sched.add_job(collect_zabbix, **opts)  # sem config (interface ou .env) não faz nada
+    # Análise da IA: todo dia (cron em UTC; padrão 9h UTC = 6h de Brasília). Sem IA configurada, não faz nada.
+    sched.add_job(analise_ia_diaria, CronTrigger.from_crontab(settings.ia_analise_cron, timezone="UTC"),
+                  max_instances=1, coalesce=True)
     sched.start()
     return sched

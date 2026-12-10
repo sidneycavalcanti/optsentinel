@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from app.api.routes import auth as auth_routes, capacity, connections, incidents, settings as settings_routes, vms
+from app.api.routes import auth as auth_routes, capacity, ia, connections, incidents, settings as settings_routes, vms
 from app.core import auth
 from app.core.config import settings
 from app.core.scheduler import start_scheduler
@@ -49,4 +49,4 @@ app.include_router(vms.router, prefix="/api/vms")
 app.include_router(incidents.router, prefix="/api/incidents")
 app.include_router(settings_routes.router, prefix="/api/settings")
 app.include_router(capacity.router, prefix="/api/capacity")
-# TODO (Fase 3): chat router em /api/chat
+app.include_router(ia.router, prefix="/api/ia")

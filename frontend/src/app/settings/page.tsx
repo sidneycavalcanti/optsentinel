@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Senha } from "@/components/ui/senha";
 import { CardSenha, CardSSO } from "./acesso";
+import { CardIA } from "./ia";
 import { Label } from "@/components/ui/label";
 
 type ZabbixCfg = {
@@ -167,6 +168,7 @@ export default function SettingsPage() {
         </CardContent>
       </Card>
 
+      <CardIA />
       <CardSSO />
       <CardSenha />
     </div>

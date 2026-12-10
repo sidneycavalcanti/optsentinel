@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Cpu, HardDrive, MemoryStick, Network, Server } from "lucide-react";
+import { ArrowLeft, Cpu, HardDrive, MemoryStick, Network, Server, Sparkles } from "lucide-react";
 import { api, type Incidente, type PontoHistorico, type TipoMetrica, type VM } from "@/lib/api";
 import { MetricChart } from "@/components/metric-chart";
 import { SEVERIDADE, StatusBadge } from "@/components/status";
@@ -69,6 +69,12 @@ export default function VmPage({ params }: { params: { id: string } }) {
           <div className="flex items-center gap-3">
             <h1 className="text-2xl font-semibold">{vm.nome}</h1>
             <StatusBadge saude={vm.saude} />
+            <Link
+              href={`/chat?q=${encodeURIComponent(`Analise a VM ${vm.nome} em detalhe: uso, incidentes, dimensionamento e boas práticas.`)}`}
+              className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1 text-xs hover:bg-muted"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-primary" /> Analisar com IA
+            </Link>
           </div>
           <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
             <span className="flex items-center gap-1"><Server className="h-4 w-4" /> {vm.host}{vm.cluster && ` · ${vm.cluster}`}</span>

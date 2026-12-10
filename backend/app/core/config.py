@@ -9,6 +9,7 @@ class Settings(BaseSettings):
     encryption_key: str
     metrics_poll_interval_minutes: int = 5
     scheduler_enabled: bool = True
+    ia_analise_cron: str = "0 9 * * *"  # UTC
     auth_enabled: bool = True  # login obrigatório nas rotas /api (desligar só em teste)
 
     # Webhook de incidentes: sem token configurado, o endpoint recusa tudo.

@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Gauge, LayoutDashboard, LogOut, Server, Settings } from "lucide-react";
+import { Gauge, LayoutDashboard, LogOut, Server, Settings, Sparkles } from "lucide-react";
 import { Logo } from "@/components/logo";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 const LINKS = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/capacidade", label: "Capacidade", icon: Gauge },
+  { href: "/chat", label: "Assistente", icon: Sparkles },
   { href: "/connections", label: "Conexões", icon: Server },
   { href: "/settings", label: "Configurações", icon: Settings },
 ];

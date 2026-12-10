@@ -1,0 +1,11 @@
+# Opcional: liga o backend à rede Docker de um LiteLLM que já roda no mesmo servidor,
+# para usar a URL http://litellm:4000/v1 em Configurações → Inteligência artificial.
+# docker compose -p optsentinel -f docker-compose.prod.yml -f docker-compose.litellm.yml up -d --build
+services:
+  backend:
+    networks: [default, litellm]
+
+networks:
+  litellm:
+    external: true
+    name: ${LITELLM_NETWORK:-ia}
