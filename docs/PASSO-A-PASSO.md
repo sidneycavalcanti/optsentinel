@@ -11,10 +11,12 @@ Detalhes técnicos de cada decisão estão em [`ARCHITECTURE.md`](ARCHITECTURE.m
 | 2 — Proxmox, Hyper-V, histórico, incidentes | pronta | Conectores Proxmox (`proxmoxer`) e Hyper-V (WinRM), gráficos 7/30 dias, webhook de incidentes, pull do Zabbix |
 | Pós-Fase 2 — Capacidade | pronta | Página `/capacidade`: dimensionamento determinístico (P95, picos, overcommit do host), importação do histórico RRD do Proxmox |
 | Pós-Fase 2 — Configurações | pronta | Página `/settings`: Zabbix configurado pela interface (token criptografado), mapa de nomes Zabbix → VM |
+| Pós-Fase 2 — Zabbix na análise | pronta | CPU/RAM medidas pelo agente Zabbix dentro da VM substituem a medição do hypervisor no dimensionamento |
+| Fase 4 (adiantada) — Login | pronta | Login obrigatório (usuário/senha local) + SSO OpenID Connect: Microsoft 365/Entra ID, Google, Keycloak... |
 | 3 — IA (recomendações + chat), 3.5 impacto, auto-apply | a fazer | — |
-| 4 — Polimento, login, relatórios | a fazer | — |
+| 4 — Polimento, relatórios, filtros por site | a fazer | — |
 
-Testes do backend: `cd backend && python -m pytest` (10 testes, conectores mockados).
+Testes do backend: `cd backend && python -m pytest` (13 testes, conectores e Zabbix mockados).
 
 ## 1. Instalar no servidor (Docker)
 
@@ -53,7 +55,36 @@ cd optsentinel && git pull && cd infra && docker compose -p optsentinel -f docke
 
 Para desenvolvimento local continua valendo o `docker-compose.yml` (hot-reload, simulador de vCenter com `--profile sim`), ver README.
 
-## 2. Conectar o hypervisor
+## 2. Primeiro acesso e login
+
+1. Abra o app: sem sessão, ele manda para `/login`.
+2. **Primeiro acesso**: a tela pede para criar o **administrador** (usuário + senha de no mínimo 8 caracteres). Isso só
+   acontece uma vez; depois a tela vira login normal. Faça isso logo após instalar, antes de expor o app.
+3. Trocar a senha: **Configurações → Minha senha**. Sair: botão **Sair** no canto superior direito.
+
+A sessão dura 12 horas (cookie httpOnly assinado). Todas as rotas `/api` exigem login, exceto `/api/health` e o
+webhook de incidentes, que usa o próprio token (`X-Webhook-Token`). Senhas são guardadas com scrypt; tokens e segredos
+(Proxmox, Zabbix, SSO) ficam criptografados no banco, nunca voltam para a tela e os campos têm o botão de olho para
+conferir o que foi digitado.
+
+### Login com Microsoft 365 (Entra ID)
+
+1. Portal do Azure → **Microsoft Entra ID → Registros de aplicativo → Novo registro**.
+   - Tipos de conta: *somente contas deste diretório*.
+   - URI de redirecionamento, plataforma **Web**: `https://<endereço-do-app>/api/auth/sso/callback`.
+     A Microsoft exige **https** (só aceita http para `localhost`): publique o app com um domínio e certificado,
+     por exemplo pelo proxy do Coolify/Traefik ou Cloudflare Tunnel.
+2. No registro criado, copie o **ID do aplicativo (cliente)** e o **ID do diretório (locatário)**.
+3. **Certificados e segredos → Novo segredo do cliente**: copie o *valor* (só aparece uma vez).
+4. No Optsentinel: **Configurações → Login único (SSO)** → *Microsoft 365 / Entra ID*. Preencha tenant, client ID,
+   segredo e **Quem pode entrar** (domínios e/ou e-mails, ex.: `empresa.com.br`). Em **URL pública**, o endereço https
+   do app. Salvar valida a configuração no provedor.
+5. A tela de login passa a mostrar **Entrar com Microsoft 365**. O login local continua funcionando (acesso de emergência).
+
+**Outros provedores** (Google, Keycloak, Authentik, Okta...): escolha *Outro (OpenID Connect)* e informe a URL do
+emissor (ex.: `https://accounts.google.com`); o resto é igual.
+
+## 3. Conectar o hypervisor
 
 Menu **Conexões** → escolha o tipo.
 
@@ -65,7 +96,7 @@ As VMs aparecem no **Dashboard** e as métricas são coletadas a cada 5 minutos 
 
 Dica Proxmox: sem `qemu-guest-agent` nas VMs, a RAM medida é a do lado do host (inclui cache de disco da VM) e o IP da VM não é conhecido. Instalar o agente e o driver de balloon dá a medição real.
 
-## 3. Conectar o Zabbix (incidentes)
+## 4. Conectar o Zabbix (incidentes e métricas de dentro das VMs)
 
 1. No Zabbix: *Users → API tokens → Create API token* (um usuário com leitura dos grupos de hosts basta). Copie o token, ele só aparece uma vez.
 2. No Optsentinel: menu **Configurações**.
@@ -77,18 +108,31 @@ Dica Proxmox: sem `qemu-guest-agent` nas VMs, a RAM medida é a do lado do host 
 
 Cada problema do Zabbix vira um incidente ligado à VM (ou host) pelo nome, IP ou pelo mapa acima. Incidentes que não casaram são reavaliados a cada busca, então editar o mapa depois corrige os antigos.
 
+Além dos incidentes, o app puxa **CPU e RAM medidas pelo agente Zabbix dentro de cada VM** (itens `system.cpu.util`
+e `vm.memory.util` dos templates *Linux/Windows by Zabbix agent*), com até 30 dias de histórico na primeira busca.
+Isso importa porque o hypervisor mede a RAM pelo lado do host e conta o cache de disco da VM: no lab, a `appnew`
+aparecia com 87% de RAM pelo Proxmox e 58% de verdade; a `ia-lab`, 101% contra 45%.
+
 Alternativa em tempo real (webhook) e outras ferramentas: [`ZABBIX.md`](ZABBIX.md).
 
-## 4. Usar a página Capacidade
+## 5. Usar a página Capacidade
 
 Menu **Capacidade** mostra, para cada VM: tamanho atual → recomendado, média, P95 e pico de CPU/RAM, justificativa, confiança e avisos; no host, a razão vCPU:núcleo físico e a RAM alocada, antes e depois das recomendações. As regras seguem o usual de mercado (VMware Aria, AWS Compute Optimizer, Turbonomic) e estão explicadas no fim da página. Nada é aplicado sozinho: aplicar no hypervisor é a Fase 3.
 
-## 5. Problemas comuns
+**De onde vêm os números**: o card *Fontes de dados desta análise*, no topo, mostra o que veio do hypervisor, quais
+VMs usam a medição do agente Zabbix e quantos incidentes do Zabbix entraram (nas VMs e nos hosts). Em cada VM, ao
+lado de média/P95/pico, aparece a fonte daquele recurso: **agente Zabbix** (destacado) ou o nome do hypervisor.
+Quando há pelo menos 1 dia de dados do agente, ele tem prioridade. Incidentes do período entram na justificativa.
+
+## 6. Problemas comuns
 
 | Sintoma | Causa / solução |
 |---------|-----------------|
 | "falha ao conectar" no Proxmox pelo nome público | Proxy/Cloudflare na frente da porta 8006: use o IP interno |
 | Zabbix "Site not available" | A URL está passando por um proxy que exige o nome do site; use o IP:porta da interface web |
 | Incidentes sem VM | Nome do host no Zabbix diferente do da VM: preencha "Nomes diferentes" em Configurações |
-| RAM da VM acima de 100% | Medição pelo host no Proxmox sem guest agent (ver seção 2) |
+| RAM da VM acima de 100% | Medição pelo host no Proxmox; use o agente Zabbix (seção 4) ou o qemu-guest-agent (seção 3) |
+| VM continua com fonte "Proxmox" com Zabbix configurado | O host no Zabbix não casou com a VM (preencha "Nomes diferentes") ou não tem os itens `system.cpu.util`/`vm.memory.util` do agente |
+| Esqueci a senha do administrador | `docker exec optsentinel-backend-1 python -c "from app.core.db import SessionLocal; from app.core.auth import salvar_usuario; salvar_usuario(SessionLocal(), 'admin', 'NOVA-SENHA')"` |
+| "Entrar com Microsoft" volta com erro de redirect URI | A URI cadastrada no Entra precisa ser idêntica (https, mesmo host) a `URL pública` + `/api/auth/sso/callback` |
 | Conexões não abrem após reinstalar | `ENCRYPTION_KEY` diferente da usada para salvar; restaure o `.env` antigo |
