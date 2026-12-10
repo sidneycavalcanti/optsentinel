@@ -92,3 +92,39 @@ export type Recomendacao = {
   ram_nova_gb: number | null;
   erro: string | null;
 };
+
+// Capacidade (/api/capacity)
+export type Recurso = { media: number; p95: number; pico: number; atual: number; recomendado: number; acao: Acao };
+export type Fonte = "agente" | "hypervisor";
+export type Acao = "aumentar" | "reduzir" | "manter" | "desligada" | "coletando";
+export type VMCap = {
+  id: number; nome: string; host: string | null; status: string; hypervisor: string | null; site: string | null;
+  vcpu: number; ram_gb: number; cobertura_dias: number; incidentes: number; incidentes_host: number;
+  fontes: { cpu: Fonte; ram: Fonte };
+  cpu: Recurso | null; ram: Recurso | null; acao: Acao; confianca: "alta" | "media" | "baixa" | null;
+  justificativa: string[]; avisos: string[];
+};
+export type HostCap = {
+  id: number; nome: string; cluster: string | null; site: string | null; status: string; incidentes: number; cpu_cores: number | null; ram_total_gb: number; vms_ligadas: number;
+  vcpu_alocadas: number; vcpu_depois: number; razao_vcpu: number | null; razao_vcpu_depois: number | null;
+  ram_alocada_gb: number; ram_depois_gb: number; ram_alocada_pct: number | null; ram_depois_pct: number | null;
+  nivel_cpu: Saude; nivel_ram: Saude;
+};
+export type GrupoConsolidacao = {
+  grupo: string; site: string | null; hosts: number; necessarios_hoje: number; necessarios_depois: number; reserva: number;
+  liberaveis: string[]; nucleos_liberaveis: number; economia_ano: number;
+};
+export type PrevisaoRecurso = { uso_atual: number; capacidade: number; unidade: string; crescimento_mes: number; meses_ate_limite: number | null };
+export type Previsao = { id: number; nome: string; site: string | null; dias_dados: number; ram: PrevisaoRecurso | null; cpu: PrevisaoRecurso | null };
+export type Capacidade = {
+  dias: number;
+  site: string | null;
+  sites: string[];
+  consolidacao: { grupos: GrupoConsolidacao[]; custos: { nucleo_ano: number; host_ano: number; moeda: string }; economia_ano: number; hosts_liberaveis: number };
+  previsao: Previsao[];
+  resumo: Record<Acao, number> & { com_sobra: number; vcpu_liberaveis: number; ram_liberavel_gb: number; vcpu_necessarias: number; ram_necessaria_gb: number };
+  hosts: HostCap[];
+  vms: VMCap[];
+  metodo: { cpu_alvo: number; ram_alvo: number; cpu_sub: number; cpu_sobra: number; ram_sub: number; ram_sobra: number; razao_cpu: [number, number]; ram_aloc: [number, number] };
+};
+

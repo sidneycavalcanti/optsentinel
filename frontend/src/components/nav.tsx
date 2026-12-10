@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Gauge, LayoutDashboard, LogOut, Server, Settings, Sparkles } from "lucide-react";
+import { FileText, Gauge, LayoutDashboard, LogOut, Server, Settings, Sparkles } from "lucide-react";
 import { Logo } from "@/components/logo";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 const LINKS = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/capacidade", label: "Capacidade", icon: Gauge },
+  { href: "/relatorio", label: "Relatório", icon: FileText },
   { href: "/chat", label: "Assistente", icon: Sparkles },
   { href: "/connections", label: "Conexões", icon: Server },
   { href: "/settings", label: "Configurações", icon: Settings },
@@ -27,7 +28,7 @@ export function Nav() {
     window.location.href = "/login";
   };
   return (
-    <header className="sticky top-0 z-10 border-b border-border bg-background/80 backdrop-blur">
+    <header className="sticky top-0 z-10 print:hidden border-b border-border bg-background/80 backdrop-blur">
       <div className="mx-auto flex h-14 max-w-[1800px] items-center gap-6 px-4 sm:px-6">
         <Link href="/dashboard" className="flex items-center gap-2 font-semibold">
           <Logo />

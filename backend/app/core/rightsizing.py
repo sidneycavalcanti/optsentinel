@@ -10,6 +10,8 @@ Referências que as regras seguem (VMware Aria Operations, AWS Compute Optimizer
 - Uma VM não deve ter mais vCPUs que os núcleos físicos do host (co-scheduling/NUMA).
 - Fonte: quando a VM tem agente Zabbix (CPU/RAM medidos dentro do SO), ele tem prioridade sobre o hypervisor,
   que mede a RAM pelo lado do host (inclui cache de disco da VM e superestima o uso).
+- Sazonalidade (hotelaria, varejo): redução nunca deixa o maior pico sustentado do último ano (balde de 15 min)
+  passar de 90% do novo tamanho; com menos de 60 dias de dados, avisa que a alta temporada não foi vista.
 - Host: vCPU:pCPU até 3:1 saudável, até 5:1 atenção, acima crítico (produção); RAM alocada até 100% da
   física saudável, até 120% atenção (overcommit), acima crítico.
 """
@@ -29,19 +31,36 @@ RAZAO_CPU = (3.0, 5.0)  # vCPU:pCPU — até ok, até atenção
 RAM_ALOC = (100.0, 120.0)  # % da RAM física alocada
 BALDE_S = 900
 MIN_DIAS = 1.0  # menos que isso: só coleta, sem recomendação
+PICO_MAX = 90.0  # redução: o pico do último ano tem de caber abaixo disso no novo tamanho
+DIAS_SAZONAL = 60  # abaixo disso a redução sai com aviso de sazonalidade
+TIPOS = ("cpu_pct", "ram_pct", "cpu_pct_agente", "ram_pct_agente")
 
 
 def _p95(v: list[float]) -> float:
     return quantiles(v, n=20, method="inclusive")[-1] if len(v) > 1 else v[0]
 
 
-def _series(db: Session, desde) -> dict[int, dict[str, list[tuple[int, float]]]]:
+def _balde(db: Session):
     pg = db.bind.dialect.name == "postgresql"
     epoch = func.extract("epoch", Metric.timestamp) if pg else func.strftime("%s", Metric.timestamp)
-    balde = (cast(epoch / BALDE_S, Integer) * BALDE_S).label("t")
+    return (cast(epoch / BALDE_S, Integer) * BALDE_S).label("t")
+
+
+def _picos_ano(db: Session) -> dict[tuple[int, str], float]:
+    """Maior média de 15 min de cada VM/métrica no último ano (pega a alta temporada passada)."""
+    balde = _balde(db)
+    sub = (select(Metric.vm_id, Metric.tipo, balde, func.avg(Metric.valor).label("v"))
+           .where(Metric.timestamp > agora() - timedelta(days=365), Metric.tipo.in_(TIPOS))
+           .group_by(Metric.vm_id, Metric.tipo, balde).subquery())
+    return {(vm, t): float(v) for vm, t, v in db.execute(
+        select(sub.c.vm_id, sub.c.tipo, func.max(sub.c.v)).group_by(sub.c.vm_id, sub.c.tipo))}
+
+
+def _series(db: Session, desde) -> dict[int, dict[str, list[tuple[int, float]]]]:
+    balde = _balde(db)
     rows = db.execute(
         select(Metric.vm_id, Metric.tipo, balde, func.avg(Metric.valor))
-        .where(Metric.timestamp > desde, Metric.tipo.in_(("cpu_pct", "ram_pct", "cpu_pct_agente", "ram_pct_agente")))
+        .where(Metric.timestamp > desde, Metric.tipo.in_(TIPOS))
         .group_by(Metric.vm_id, Metric.tipo, balde)
     ).all()
     out: dict = {}
@@ -67,11 +86,14 @@ def _nivel(valor: float | None, faixas: tuple[float, float]) -> str:
     return "ok" if valor <= faixas[0] else "atencao" if valor <= faixas[1] else "critico"
 
 
-def analisar(db: Session, dias: int = 30) -> dict:
+def analisar(db: Session, dias: int = 30, site: str | None = None) -> dict:
     desde = agora() - timedelta(days=dias)
     series = _series(db, desde)
-    hosts = {h.id: h for h in db.scalars(select(Host))}
-    tipo_conn = dict(db.execute(select(HypervisorConnection.id, HypervisorConnection.tipo)).all())
+    picos_ano = _picos_ano(db)
+    todas = list(db.scalars(select(HypervisorConnection)))
+    conns = {c.id: c for c in todas if not site or (c.site or "Sem site") == site}
+    hosts = {h.id: h for h in db.scalars(select(Host).where(Host.connection_id.in_(conns)))}
+    tipo_conn = {i: c.tipo for i, c in conns.items()}
     incidentes = dict(db.execute(
         select(Incident.vm_id, func.count()).where(Incident.aberto_em > desde, Incident.vm_id.is_not(None))
         .group_by(Incident.vm_id)).all())
@@ -83,7 +105,7 @@ def analisar(db: Session, dias: int = 30) -> dict:
         return (max(t for t, _ in pts) - min(t for t, _ in pts)) / 86400 if len(pts) > 1 else 0.0
 
     vms = []
-    for vm in db.scalars(select(VirtualMachine).order_by(VirtualMachine.nome)):
+    for vm in db.scalars(select(VirtualMachine).where(VirtualMachine.connection_id.in_(conns)).order_by(VirtualMachine.nome)):
         host = hosts.get(vm.host_id)
         s = series.get(vm.id, {})
         # fonte por recurso: agente Zabbix (dentro da VM) se tiver dados suficientes, senão hypervisor
@@ -96,7 +118,7 @@ def analisar(db: Session, dias: int = 30) -> dict:
         cobertura = max(cobertura_de(s.get("cpu_pct", [])), cobertura_de(s.get("ram_pct", [])))
         item = {
             "id": vm.id, "nome": vm.nome, "host": host.nome if host else None, "status": vm.status,
-            "hypervisor": tipo_conn.get(vm.connection_id), "vcpu": vm.vcpu, "ram_gb": vm.ram_gb,
+            "hypervisor": tipo_conn.get(vm.connection_id), "site": conns[vm.connection_id].site, "vcpu": vm.vcpu, "ram_gb": vm.ram_gb,
             "cobertura_dias": round(cobertura, 1), "incidentes": incidentes.get(vm.id, 0),
             "incidentes_host": incidentes_host.get(vm.host_id, 0),
             "fontes": {"cpu": fontes["cpu_pct"], "ram": fontes["ram_pct"]},
@@ -121,6 +143,18 @@ def analisar(db: Session, dias: int = 30) -> dict:
                 continue
             p95 = _p95(vals)
             acao, rec = _recurso(atual, p95, alvo, sub, sobra, passo, 1)
+            pico_ano = picos_ano.get((vm.id, f"{tipo}_agente" if fontes[tipo] == "agente" else tipo), max(vals))
+            if acao == "reduzir":
+                piso = math.ceil(atual * pico_ano / PICO_MAX / passo) * passo
+                if piso > rec:
+                    rec = min(piso, atual)
+                    item["avisos"].append(f"{chave.upper()}: o pico de {pico_ano:.0f}% no último ano não caberia em menos de "
+                                          f"{rec:g} {unid} (limite {PICO_MAX:.0f}% no pico).")
+                    if rec == atual:
+                        acao = "manter"
+                if acao == "reduzir" and cobertura < DIAS_SAZONAL:
+                    item["avisos"].append(f"{chave.upper()}: só {cobertura:.0f} dias de histórico, sem uma alta temporada. "
+                                          "Reduza depois de observar o período de maior movimento.")
             if chave == "cpu" and host and host.cpu_cores and rec > host.cpu_cores:
                 rec = max(atual, host.cpu_cores)
                 item["avisos"].append(f"Limitado a {host.cpu_cores} vCPU: núcleos físicos do host {host.nome}.")
@@ -156,7 +190,8 @@ def analisar(db: Session, dias: int = 30) -> dict:
         ram_pct = ram / h.ram_total_gb * 100 if h.ram_total_gb else None
         ram_pct_dep = ram_dep / h.ram_total_gb * 100 if h.ram_total_gb else None
         por_host.append({
-            "id": h.id, "nome": h.nome, "cluster": h.cluster, "cpu_cores": h.cpu_cores,
+            "id": h.id, "nome": h.nome, "cluster": h.cluster, "conexao_id": h.connection_id,
+            "site": conns[h.connection_id].site, "status": h.status, "incidentes": incidentes_host.get(h.id, 0), "cpu_cores": h.cpu_cores,
             "ram_total_gb": round(h.ram_total_gb or 0, 1), "vms_ligadas": len(dele),
             "vcpu_alocadas": vcpu, "vcpu_depois": vcpu_dep,
             "razao_vcpu": round(razao, 2) if razao else None, "razao_vcpu_depois": round(razao_dep, 2) if razao_dep else None,
@@ -180,7 +215,7 @@ def analisar(db: Session, dias: int = 30) -> dict:
     ordem = {"aumentar": 0, "reduzir": 1, "desligada": 2, "manter": 3, "coletando": 4}
     vms.sort(key=lambda v: (ordem[v["acao"]], -max((v["cpu"] or {}).get("p95", 0), (v["ram"] or {}).get("p95", 0))))
     return {
-        "dias": dias,
+        "dias": dias, "site": site, "sites": sorted({c.site or "Sem site" for c in todas}),
         "resumo": {
             **{k: sum(v["acao"] == k for v in vms) for k in ordem},
             "com_sobra": sum(any((v[r] or {}).get("acao") == "reduzir" for r in ("cpu", "ram")) for v in vms),

@@ -4,35 +4,12 @@ import { useEffect, useState } from "react";
 import { Card as TremorCard, Metric, Text } from "@tremor/react";
 import { ArrowDown, ArrowRight, ArrowUp, Equal, Hourglass, Info, Power, TriangleAlert } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { api, type Saude } from "@/lib/api";
+import { api, type Acao, type Capacidade, type Fonte, type HostCap, type Recurso, type Saude, type VMCap } from "@/lib/api";
 import { cor } from "@/lib/cores";
 import { cn } from "@/lib/utils";
 import { STATUS, StatusBadge } from "@/components/status";
+import { Consolidacao, PrevisaoHosts } from "@/components/planejamento";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-
-type Recurso = { media: number; p95: number; pico: number; atual: number; recomendado: number; acao: Acao };
-type Fonte = "agente" | "hypervisor";
-type Acao = "aumentar" | "reduzir" | "manter" | "desligada" | "coletando";
-type VMCap = {
-  id: number; nome: string; host: string | null; status: string; hypervisor: string | null;
-  vcpu: number; ram_gb: number; cobertura_dias: number; incidentes: number; incidentes_host: number;
-  fontes: { cpu: Fonte; ram: Fonte };
-  cpu: Recurso | null; ram: Recurso | null; acao: Acao; confianca: "alta" | "media" | "baixa" | null;
-  justificativa: string[]; avisos: string[];
-};
-type HostCap = {
-  id: number; nome: string; cluster: string | null; cpu_cores: number | null; ram_total_gb: number; vms_ligadas: number;
-  vcpu_alocadas: number; vcpu_depois: number; razao_vcpu: number | null; razao_vcpu_depois: number | null;
-  ram_alocada_gb: number; ram_depois_gb: number; ram_alocada_pct: number | null; ram_depois_pct: number | null;
-  nivel_cpu: Saude; nivel_ram: Saude;
-};
-type Capacidade = {
-  dias: number;
-  resumo: Record<Acao, number> & { com_sobra: number; vcpu_liberaveis: number; ram_liberavel_gb: number; vcpu_necessarias: number; ram_necessaria_gb: number };
-  hosts: HostCap[];
-  vms: VMCap[];
-  metodo: { cpu_alvo: number; ram_alvo: number; cpu_sub: number; cpu_sobra: number; ram_sub: number; ram_sobra: number; razao_cpu: [number, number]; ram_aloc: [number, number] };
-};
 
 // Ação sugerida: ícone + rótulo sempre (nunca só cor). Aumentar = risco (atenção); o resto é neutro.
 const ACAO: Record<Acao, { label: string; icon: typeof ArrowUp; cls: string }> = {
@@ -47,12 +24,13 @@ const fmt = (n: number, unid: string) => `${Number(n.toFixed(1))} ${unid}`;
 
 export default function CapacidadePage() {
   const [dias, setDias] = useState(30);
+  const [site, setSite] = useState("");
   const [dados, setDados] = useState<Capacidade | null>(null);
   const [erro, setErro] = useState<string | null>(null);
 
   useEffect(() => {
-    api<Capacidade>(`/capacity?dias=${dias}`).then(setDados).catch((e) => setErro(e.message));
-  }, [dias]);
+    api<Capacidade>(`/capacity?dias=${dias}${site ? `&site=${encodeURIComponent(site)}` : ""}`).then(setDados).catch((e) => setErro(e.message));
+  }, [dias, site]);
 
   const r = dados?.resumo;
   return (
@@ -64,12 +42,21 @@ export default function CapacidadePage() {
             Alocado × usado de verdade, e o tamanho recomendado por VM pelas regras usuais de mercado.
           </p>
         </div>
+        <div className="flex flex-wrap items-center gap-2">
+        {(dados?.sites.length ?? 0) > 1 && (
+          <select value={site} onChange={(e) => setSite(e.target.value)} aria-label="Site"
+            className="h-8 rounded-md border border-border bg-background px-2 text-sm">
+            <option value="">Todos os sites</option>
+            {dados!.sites.map((s) => <option key={s} value={s}>{s}</option>)}
+          </select>
+        )}
         <div className="flex rounded-md border border-border p-0.5 text-sm" role="group" aria-label="Janela de análise">
-          {[7, 30, 90].map((d) => (
+          {[7, 30, 90, 365].map((d) => (
             <button key={d} onClick={() => setDias(d)} className={cn("rounded px-3 py-1", d === dias ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground")}>
-              {d} dias
+              {d === 365 ? "1 ano" : `${d} dias`}
             </button>
           ))}
+        </div>
         </div>
       </div>
       {erro && <p className="text-sm text-status-critico">{erro}</p>}
@@ -80,6 +67,13 @@ export default function CapacidadePage() {
         <Kpi titulo="vCPU liberáveis" valor={r?.vcpu_liberaveis} extra={r?.vcpu_necessarias ? `faltam ${r.vcpu_necessarias} em outras VMs` : undefined} saude="sem_dados" icon={ArrowDown} />
         <Kpi titulo="RAM liberável" valor={r ? `${r.ram_liberavel_gb} GB` : undefined} extra={r?.ram_necessaria_gb ? `faltam ${r.ram_necessaria_gb} GB em outras VMs` : undefined} saude="sem_dados" icon={ArrowDown} />
       </section>
+
+      {dados && (
+        <section className="grid gap-4 xl:grid-cols-2">
+          <Consolidacao c={dados.consolidacao} />
+          <PrevisaoHosts p={dados.previsao} />
+        </section>
+      )}
 
       {dados && <Fontes vms={dados.vms} />}
 
@@ -325,6 +319,7 @@ function Metodo({ m, dias }: { m: Capacidade["metodo"]; dias: number }) {
           <li>Falta recurso: CPU P95 &gt; {m.cpu_sub}% ou RAM P95 &gt; {m.ram_sub}%. Sobra: CPU P95 &lt; {m.cpu_sobra}% ou RAM P95 &lt; {m.ram_sobra}%.</li>
           <li>Mudança gradual: no máximo metade a menos ou o dobro a mais por vez; mínimo 1 vCPU e 1 GB; nunca mais vCPU que os núcleos físicos do host.</li>
           <li>Host: vCPU por núcleo físico até {m.razao_cpu[0]}:1 saudável, até {m.razao_cpu[1]}:1 atenção. RAM alocada até {m.ram_aloc[0]}% da física saudável, até {m.ram_aloc[1]}% atenção (overcommit).</li>
+          <li>Sazonalidade: uma redução nunca deixa o maior pico do último ano passar de 90% do novo tamanho; com menos de 60 dias de histórico ela sai com aviso de alta temporada.</li>
           <li>Confiança: alta com 14+ dias de dados, média com 7+, baixa abaixo disso.</li>
         </ul>
       </CardContent>

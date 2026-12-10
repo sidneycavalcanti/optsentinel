@@ -16,9 +16,10 @@ Detalhes técnicos de cada decisão estão em [`ARCHITECTURE.md`](ARCHITECTURE.m
 | 3 — IA: análise automática + chat | pronta | LiteLLM, Ollama, Open WebUI, OpenAI (API compatível) ou Claude (API Anthropic); análise do ambiente com sugestões de melhoria ao conectar e todo dia; chat do Assistente com análise detalhada por VM |
 | 3 — Recomendações acionáveis + 3.5 impacto | pronta | Card "Recomendações de ajuste" no dashboard e na VM: impacto no host, risco, "Executar agora" (aplica no hypervisor com aprovação registrada) e "Rejeitar" |
 | 3 — Auto-apply + trava de segurança | a fazer | Política por VM para aplicar sozinho, com reversão automática se surgir incidente |
-| 4 — Polimento, relatórios, filtros por site | a fazer | — |
+| Planejamento (antecipa a Fase 4) | pronta | Consolidação N+1 com economia por ano, previsão de capacidade, proteção contra sazonalidade, filtro por site e relatório em PDF |
+| 4 — Polimento restante | a fazer | — |
 
-Testes do backend: `cd backend && python -m pytest` (17 testes, conectores, Zabbix e IA mockados).
+Testes do backend: `cd backend && python -m pytest` (18 testes, conectores, Zabbix e IA mockados).
 
 ## 1. Instalar no servidor (Docker)
 
@@ -119,14 +120,24 @@ Alternativa em tempo real (webhook) e outras ferramentas: [`ZABBIX.md`](ZABBIX.m
 
 ## 5. Usar a página Capacidade
 
-Menu **Capacidade** mostra, para cada VM: tamanho atual → recomendado, média, P95 e pico de CPU/RAM, justificativa, confiança e avisos; no host, a razão vCPU:núcleo físico e a RAM alocada, antes e depois das recomendações. As regras seguem o usual de mercado (VMware Aria, AWS Compute Optimizer, Turbonomic) e estão explicadas no fim da página. Nada é aplicado sozinho: aplicar no hypervisor é a Fase 3.
+Menu **Capacidade** mostra, para cada VM: tamanho atual → recomendado, média, P95 e pico de CPU/RAM, justificativa, confiança e avisos; no host, a razão vCPU:núcleo físico e a RAM alocada, antes e depois das recomendações. As regras seguem o usual de mercado (VMware Aria, AWS Compute Optimizer, Turbonomic) e estão explicadas no fim da página. Nada é aplicado sozinho: aplicar é feito pelo card de recomendações (5.2). Filtre por **site** (campo Site da conexão) e escolha a janela: 7, 30, 90 dias ou 1 ano.
 
 **De onde vêm os números**: o card *Fontes de dados desta análise*, no topo, mostra o que veio do hypervisor, quais
 VMs usam a medição do agente Zabbix e quantos incidentes do Zabbix entraram (nas VMs e nos hosts). Em cada VM, ao
 lado de média/P95/pico, aparece a fonte daquele recurso: **agente Zabbix** (destacado) ou o nome do hypervisor.
 Quando há pelo menos 1 dia de dados do agente, ele tem prioridade. Incidentes do período entram na justificativa.
 
-## 5.1 Recomendações de ajuste (Executar agora)
+**Sazonalidade (hotelaria)**: uma redução nunca deixa o maior pico do último ano (média de 15 min) passar de 90% do novo tamanho. Assim, o pico da alta temporada passada segura a VM do PMS/reservas, mesmo que o último mês tenha sido fraco. Com menos de 60 dias de histórico, toda redução sai com o aviso "sem uma alta temporada".
+
+**Consolidação e economia**: por cluster (ou por host isolado), quantos hosts o ambiente precisa hoje e depois das recomendações, sempre com 1 host de reserva (N+1), e quais hosts podem ser liberados. A economia por ano vem de **Configurações → Custos**: licença por núcleo físico/ano (vSphere, Windows Server Datacenter) e custo fixo por host/ano (energia, refrigeração, suporte). Reduzir vCPU de VMs não reduz a licença sozinho; a economia só aparece quando um host inteiro sai.
+
+**Previsão de capacidade**: para cada host, a tendência do uso real (soma das VMs, nos últimos 6 meses) e em quantos meses chega a 90% da RAM e dos núcleos. Vermelho: menos de 3 meses; amarelo: menos de 12. Precisa de 14 dias de dados.
+
+## 5.1 Relatório mensal (PDF)
+
+Menu **Relatório**: resumo, consolidação e economia, previsão, os 5 equipamentos com mais incidentes, alocação dos hosts e as recomendações e decisões do período (quem aprovou ou rejeitou). Escolha o site e o período e clique em **Imprimir / salvar PDF**; a impressão sai sempre em fundo claro.
+
+## 5.2 Recomendações de ajuste (Executar agora)
 
 A cada coleta (e no botão **Recalcular**) o dimensionamento da página Capacidade vira recomendações no card **Recomendações de ajuste** do Dashboard e da página da VM. Cada uma já vem com o **impacto calculado** sobre o host (RAM alocada e razão vCPU:pCPU antes → depois, reinício necessário) e um **risco** (baixo/médio/alto).
 

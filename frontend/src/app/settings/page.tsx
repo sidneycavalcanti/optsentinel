@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Senha } from "@/components/ui/senha";
 import { CardSenha, CardSSO } from "./acesso";
 import { CardIA } from "./ia";
+import { CardCustos } from "./custos";
 import { Label } from "@/components/ui/label";
 
 type ZabbixCfg = {
@@ -169,6 +170,7 @@ export default function SettingsPage() {
       </Card>
 
       <CardIA />
+      <CardCustos />
       <CardSSO />
       <CardSenha />
     </div>

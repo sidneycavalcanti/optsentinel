@@ -17,14 +17,15 @@ const ORDEM: Record<Saude, number> = { critico: 0, atencao: 1, ok: 2, sem_dados:
 const pico = (vm: VM) => Math.max(vm.metricas.cpu_pct ?? 0, vm.metricas.ram_pct ?? 0);
 
 export default function DashboardPage() {
-  const [vms, setVms] = useState<VM[] | null>(null);
+  const [todas, setTodas] = useState<VM[] | null>(null);
+  const [site, setSite] = useState("");
   const [erro, setErro] = useState<string | null>(null);
   const [atualizado, setAtualizado] = useState<Date | null>(null);
   const [busca, setBusca] = useState("");
 
   const carregar = useCallback(async () => {
     try {
-      setVms(await api<VM[]>("/vms"));
+      setTodas(await api<VM[]>("/vms"));
       setAtualizado(new Date());
       setErro(null);
     } catch (e) {
@@ -37,6 +38,9 @@ export default function DashboardPage() {
     const t = setInterval(carregar, REFRESH_MS);
     return () => clearInterval(t);
   }, [carregar]);
+
+  const sites = useMemo(() => Array.from(new Set((todas ?? []).map((v) => v.site ?? "Sem site"))).sort(), [todas]);
+  const vms = useMemo(() => (todas && site ? todas.filter((v) => (v.site ?? "Sem site") === site) : todas), [todas, site]);
 
   const contagem = useMemo(() => {
     const c: Record<Saude, number> = { critico: 0, atencao: 0, ok: 0, sem_dados: 0 };
@@ -84,9 +88,18 @@ export default function DashboardPage() {
             {atualizado && ` · atualizado às ${atualizado.toLocaleTimeString("pt-BR")}`}
           </p>
         </div>
-        <Button variant="outline" size="sm" onClick={carregar}>
-          <RefreshCw className="h-4 w-4" /> Atualizar
-        </Button>
+        <div className="flex gap-2">
+          {sites.length > 1 && (
+            <select value={site} onChange={(e) => setSite(e.target.value)} aria-label="Site"
+              className="h-8 rounded-md border border-border bg-background px-2 text-sm">
+              <option value="">Todos os sites</option>
+              {sites.map((s) => <option key={s} value={s}>{s}</option>)}
+            </select>
+          )}
+          <Button variant="outline" size="sm" onClick={carregar}>
+            <RefreshCw className="h-4 w-4" /> Atualizar
+          </Button>
+        </div>
       </div>
 
       {erro && (

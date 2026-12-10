@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.core.app_settings import apagar, gravar, ler, zabbix_config
 from app.core.db import get_db
+from app.core.planejamento import custos
 from app.core.scheduler import sync_zabbix_config
 from app.core.zabbix_client import ZabbixClient
 
@@ -64,6 +65,23 @@ def sync_zabbix_agora(db: Session = Depends(get_db)):
         raise HTTPException(404, "Zabbix não configurado")
     sync_zabbix_config(db, cfg)
     return _zabbix_out(db)
+
+
+class CustosIn(BaseModel):
+    nucleo_ano: float = Field(ge=0)  # licença por núcleo físico/ano (vSphere, Windows Datacenter...)
+    host_ano: float = Field(ge=0)  # custo fixo por host/ano: energia, refrigeração, suporte, depreciação
+    moeda: str = Field("R$", max_length=8)
+
+
+@router.get("/custos")
+def get_custos(db: Session = Depends(get_db)):
+    return custos(db)
+
+
+@router.put("/custos")
+def put_custos(body: CustosIn, db: Session = Depends(get_db)):
+    gravar(db, "custos", body.model_dump())
+    return custos(db)
 
 
 @router.delete("/zabbix", status_code=204)

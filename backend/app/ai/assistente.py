@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.ai import llm
 from app.core.app_settings import gravar, ler
 from app.core.models import Host, Incident, Metric, VirtualMachine, agora
+from app.core.planejamento import completo
 from app.core.rightsizing import analisar
 
 SISTEMA = """Você é o assistente do Optsentinel, especialista sênior em infraestrutura de virtualização
@@ -35,7 +36,7 @@ def _pct(r: dict | None) -> str:
 
 
 def contexto_ambiente(db: Session, dias: int = 30) -> str:
-    cap = analisar(db, dias)
+    cap = completo(db, analisar(db, dias))
     linhas = [f"# Ambiente (últimos {dias} dias, gerado em {agora():%d/%m/%Y %H:%M} UTC)", "", "## Hosts"]
     for h in cap["hosts"]:
         linhas.append(
@@ -43,6 +44,17 @@ def contexto_ambiente(db: Session, dias: int = 30) -> str:
             f"vCPU alocadas {h['vcpu_alocadas']} (razão {h['razao_vcpu']}:1, {h['nivel_cpu']}); RAM alocada "
             f"{h['ram_alocada_gb']} GB ({h['ram_alocada_pct']}%, {h['nivel_ram']}); depois das recomendações: "
             f"razão {h['razao_vcpu_depois']}:1, RAM {h['ram_depois_pct']}%")
+    con = cap["consolidacao"]
+    linhas += ["", "## Consolidação (N+1, cálculo determinístico)"] + [
+        f"- {g['grupo']}: {g['hosts']} hosts; precisa de {g['necessarios_hoje']} hoje e {g['necessarios_depois']} depois das "
+        f"recomendações; liberáveis: {', '.join(g['liberaveis']) or 'nenhum'}; economia/ano {con['custos']['moeda']} {g['economia_ano']}"
+        for g in con["grupos"]]
+    linhas += ["", "## Previsão de capacidade (tendência, até 90%)"] + [
+        f"- {p['nome']}: " + ("; ".join(f"{k.upper()} {v['uso_atual']}/{v['capacidade']} {v['unidade']}, "
+                                         f"+{v['crescimento_mes']}/mês, " + (f"limite em {v['meses_ate_limite']} meses" if v["meses_ate_limite"] is not None else "estável")
+                                         for k, v in (("ram", p["ram"]), ("cpu", p["cpu"])) if v)
+                              or f"só {p['dias_dados']} dias de dados (precisa de 14)")
+        for p in cap["previsao"]]
     linhas += ["", "## VMs"]
     for v in cap["vms"]:
         linhas.append(

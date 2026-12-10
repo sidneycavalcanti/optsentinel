@@ -37,3 +37,17 @@ body {
   @apply bg-background text-foreground antialiased;
   font-feature-settings: "tnum";
 }
+
+/* Impressão / PDF do relatório: sempre claro, sem fundo escuro */
+@media print {
+  .dark {
+    --background: 0 0% 100%;
+    --foreground: 220 15% 10%;
+    --card: 0 0% 100%;
+    --muted: 220 14% 94%;
+    --muted-foreground: 220 9% 35%;
+    --border: 220 13% 85%;
+    --primary: 217 91% 45%;
+  }
+  .break-inside-avoid, section, [class*="rounded-lg"] { break-inside: avoid; }
+}
