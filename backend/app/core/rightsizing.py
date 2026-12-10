@@ -105,7 +105,7 @@ def analisar(db: Session, dias: int = 30) -> dict:
         vms.append(item)
         if vm.status != "ligada":
             item["acao"] = "desligada"
-            item["justificativa"].append("VM desligada: recursos reservados sem uso. Avalie remover ou arquivar.")
+            item["justificativa"].append("VM desligada: não consome CPU/RAM do host agora (fica fora da alocação do host), só disco. Se for ligada, volta a disputar recurso; avalie remover ou arquivar se não for mais usada.")
             continue
         if cobertura < MIN_DIAS:
             item["justificativa"].append(f"Só {cobertura:.1f} dia(s) de dados; a recomendação sai a partir de {MIN_DIAS:.0f} dia.")

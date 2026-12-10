@@ -13,10 +13,11 @@ Detalhes técnicos de cada decisão estão em [`ARCHITECTURE.md`](ARCHITECTURE.m
 | Pós-Fase 2 — Configurações | pronta | Página `/settings`: Zabbix configurado pela interface (token criptografado), mapa de nomes Zabbix → VM |
 | Pós-Fase 2 — Zabbix na análise | pronta | CPU/RAM medidas pelo agente Zabbix dentro da VM substituem a medição do hypervisor no dimensionamento |
 | Fase 4 (adiantada) — Login | pronta | Login obrigatório (usuário/senha local) + SSO OpenID Connect: Microsoft 365/Entra ID, Google, Keycloak... |
-| 3 — IA (recomendações + chat), 3.5 impacto, auto-apply | a fazer | — |
+| 3 — IA: análise automática + chat | pronta | LiteLLM, Ollama, Open WebUI, OpenAI (API compatível) ou Claude (API Anthropic); análise do ambiente com sugestões de melhoria ao conectar e todo dia; chat do Assistente com análise detalhada por VM |
+| 3 — Recomendações acionáveis, 3.5 impacto, auto-apply | a fazer | Botão "Executar agora", cálculo de impacto e aplicação automática no hypervisor |
 | 4 — Polimento, relatórios, filtros por site | a fazer | — |
 
-Testes do backend: `cd backend && python -m pytest` (13 testes, conectores e Zabbix mockados).
+Testes do backend: `cd backend && python -m pytest` (15 testes, conectores, Zabbix e IA mockados).
 
 ## 1. Instalar no servidor (Docker)
 
@@ -124,7 +125,44 @@ VMs usam a medição do agente Zabbix e quantos incidentes do Zabbix entraram (n
 lado de média/P95/pico, aparece a fonte daquele recurso: **agente Zabbix** (destacado) ou o nome do hypervisor.
 Quando há pelo menos 1 dia de dados do agente, ele tem prioridade. Incidentes do período entram na justificativa.
 
-## 6. Problemas comuns
+## 6. Conectar uma IA (análise e Assistente)
+
+**Configurações → Inteligência artificial**. Os botões de atalho preenchem a URL:
+
+| Atalho | URL | Chave |
+|--------|-----|-------|
+| LiteLLM | `http://litellm:4000/v1` (mesmo servidor, ver abaixo) | master key ou virtual key do LiteLLM |
+| Ollama | `http://IP-DO-OLLAMA:11434/v1` | nenhuma |
+| Open WebUI | `http://IP-DO-OPENWEBUI:3000/api` | Open WebUI → Configurações → Conta → Chaves de API |
+| OpenAI | `https://api.openai.com/v1` | platform.openai.com |
+| Claude (Anthropic) | vazio (usa `https://api.anthropic.com/v1`) | console.anthropic.com |
+
+Depois: **Carregar modelos** → escolha o modelo → **Testar e salvar** (faz uma chamada curta de teste antes de salvar).
+
+**LiteLLM no mesmo servidor**: o backend precisa estar na rede Docker do LiteLLM. Suba com o arquivo extra
+(`LITELLM_NETWORK` no `.env` se a rede não se chamar `ia`):
+
+```bash
+docker compose -p optsentinel -f docker-compose.prod.yml -f docker-compose.litellm.yml up -d --build
+```
+
+A master key do LiteLLM: `docker exec litellm printenv LITELLM_MASTER_KEY` (melhor ainda: crie uma virtual key só
+para o Optsentinel, se o LiteLLM tiver banco configurado). Use o modelo `auto` ou um específico do `config.yaml`.
+
+**O que a IA faz**
+
+- **Análise automática**: logo ao conectar e todo dia às 6h (Brasília; ajuste com `IA_ANALISE_CRON`, em UTC), gera a
+  análise do ambiente: resumo da saúde, **sugestões de melhoria priorizadas** com os números que as comprovam, ação
+  segundo boas práticas e risco, correlações entre uso e incidentes e lacunas de monitoramento. Aparece no
+  **Dashboard** (card *Análise da IA*, com *Analisar agora*).
+- **Assistente** (menu): chat sobre o ambiente. Cada pergunta leva o contexto atual (hosts, VMs, uso com a fonte,
+  cálculo de capacidade, incidentes). Citando o nome de uma VM, entra também o detalhe dela (série diária de 14 dias
+  e incidentes de 30 dias). Na página de cada VM, **Analisar com IA** abre o chat com essa pergunta pronta.
+- A IA recebe só o resumo do ambiente, nunca senhas ou tokens. Ela não executa mudanças: propõe passos e riscos.
+  Com IA de nuvem, os nomes das VMs e os números saem para o provedor; com Ollama/LiteLLM local, ficam no lab.
+- Uma análise completa leva de 30 s a 2 min, conforme o modelo.
+
+## 7. Problemas comuns
 
 | Sintoma | Causa / solução |
 |---------|-----------------|
@@ -135,4 +173,6 @@ Quando há pelo menos 1 dia de dados do agente, ele tem prioridade. Incidentes d
 | VM continua com fonte "Proxmox" com Zabbix configurado | O host no Zabbix não casou com a VM (preencha "Nomes diferentes") ou não tem os itens `system.cpu.util`/`vm.memory.util` do agente |
 | Esqueci a senha do administrador | `docker exec optsentinel-backend-1 python -c "from app.core.db import SessionLocal; from app.core.auth import salvar_usuario; salvar_usuario(SessionLocal(), 'admin', 'NOVA-SENHA')"` |
 | "Entrar com Microsoft" volta com erro de redirect URI | A URI cadastrada no Entra precisa ser idêntica (https, mesmo host) a `URL pública` + `/api/auth/sso/callback` |
+| IA: "não consegui listar os modelos" com LiteLLM | O backend não está na rede do LiteLLM: suba com `-f docker-compose.litellm.yml` |
+| IA: resposta demora ou dá timeout | Modelo local lento ou grande; use um menor ou um de nuvem pelo LiteLLM (limite de 3 min por resposta) |
 | Conexões não abrem após reinstalar | `ENCRYPTION_KEY` diferente da usada para salvar; restaure o `.env` antigo |

@@ -22,6 +22,10 @@ Regras:
   VMs desligadas ocupando recurso, snapshots antigos, backup e redundância (HA), atualização de versões e segurança.
 - "Fonte agente" = medido dentro da VM pelo agente Zabbix (mais confiável para RAM); "fonte hypervisor" = medido
   pelo host (no Proxmox inclui cache de disco da VM e superestima a RAM).
+- VMs desligadas não consomem CPU/RAM do host (só disco); nunca as aponte como causa de incidentes atuais.
+- Diferencie correlação de causa: só afirme que um uso causou um incidente se os horários coincidirem nos dados;
+  caso contrário, diga que é hipótese e como confirmar.
+- Incidente do host (ex.: memória alta no nó) reflete a soma das VMs ligadas, não de uma VM específica.
 - Você não executa mudanças: proponha os passos e o risco/impacto (reinício, janela de manutenção, efeito no host).
 """
 
