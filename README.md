@@ -16,7 +16,17 @@ Plataforma open source de observabilidade e IA para ambientes de virtualização
 - **Deploy**: Docker Compose (local) — compatível com Coolify para subir no seu lab Proxmox.
 - **IA**: camada de provider plugável — Anthropic (Claude), OpenAI (Codex/GPT), ou endpoint local (Ollama/Open WebUI, já que você está montando isso no lab).
 
-## Rodando (Fase 1)
+## Instalar em servidor (produção)
+
+Passo a passo completo, do zero ao uso (hypervisor, Zabbix, capacidade): **[docs/PASSO-A-PASSO.md](docs/PASSO-A-PASSO.md)**.
+
+```bash
+git clone https://github.com/sidneycavalcanti/optsentinel.git && cd optsentinel/infra
+cp .env.example .env   # preencha POSTGRES_PASSWORD e ENCRYPTION_KEY
+docker compose -p optsentinel -f docker-compose.prod.yml up -d --build   # http://<servidor>:8095
+```
+
+## Rodando em desenvolvimento
 
 ```bash
 cd infra
@@ -42,6 +52,8 @@ optsentinel/
 ├── CLAUDE.md                 # Plano de construção para o Claude Code seguir
 ├── README.md                 # Este arquivo
 ├── docs/
+│   ├── PASSO-A-PASSO.md      # Instalação e uso, passo a passo
+│   ├── ZABBIX.md             # Integração com Zabbix (API e webhook)
 │   └── ARCHITECTURE.md       # Detalhamento técnico de cada módulo
 ├── backend/
 │   ├── app/
@@ -56,6 +68,7 @@ optsentinel/
 │   ├── src/
 │   └── package.json
 └── infra/
-    ├── docker-compose.yml
+    ├── docker-compose.yml        # desenvolvimento (hot-reload, vcsim)
+    ├── docker-compose.prod.yml   # produção
     └── .env.example
 ```

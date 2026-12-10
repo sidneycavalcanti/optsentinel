@@ -47,6 +47,8 @@ Duas formas — podem ser usadas juntas, não duplicam (ambas usam o `eventid` d
 O nome do host no Zabbix (visível ou técnico) é comparado, sem diferenciar maiúsculas, com o nome da VM;
 se não bater, com o IP da VM; se não, com o nome do host do hypervisor. Incidente sem correspondência é
 guardado mesmo assim (campo `alvo`). Dica: mantenha o nome do host no Zabbix igual ao nome da VM no vCenter/Proxmox.
+Se os nomes diferem (ex.: `app-202` no Zabbix, `appnew` no Proxmox), preencha **Nomes diferentes** em
+Configurações (`app-202 = appnew`, uma linha por host). Incidentes que ficaram sem VM são reavaliados a cada busca.
 
 ## Outras ferramentas (Grafana, AVI, scripts)
 
