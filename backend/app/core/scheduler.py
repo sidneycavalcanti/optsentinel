@@ -1,0 +1,116 @@
+"""Coleta periódica: varre conexões ativas, sincroniza inventário e grava métricas novas."""
+import logging
+from datetime import datetime, timedelta, timezone
+
+from apscheduler.schedulers.background import BackgroundScheduler
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.connectors import CONNECTORS
+from app.connectors.base import HypervisorConnector
+from app.core.alerts_ingest import sync_zabbix
+from app.core.app_settings import gravar, zabbix_config
+from app.core.config import settings
+from app.core.crypto import decrypt_json
+from app.core.db import SessionLocal
+from app.core.models import Host, HypervisorConnection, Metric, VirtualMachine, agora
+from app.core.zabbix_client import ZabbixClient
+
+log = logging.getLogger(__name__)
+
+
+def build_connector(conn: HypervisorConnection) -> HypervisorConnector:
+    cred = decrypt_json(conn.credenciais_criptografadas)
+    return CONNECTORS[conn.tipo](conn.host, conn.porta, cred["usuario"], cred["senha"], conn.verificar_ssl)
+
+
+def _utc(dt: datetime | None) -> datetime | None:
+    # SQLite devolve datetime sem fuso; Postgres devolve com.
+    return dt.replace(tzinfo=timezone.utc) if dt and dt.tzinfo is None else dt
+
+
+def _upsert(db: Session, model, connection_id: int, external_id: str, **campos):
+    row = db.scalar(select(model).where(model.connection_id == connection_id, model.external_id == external_id))
+    if row is None:
+        row = model(connection_id=connection_id, external_id=external_id)
+        db.add(row)
+    for k, v in campos.items():
+        setattr(row, k, v)
+    db.flush()
+    return row
+
+
+def sync_connection(db: Session, conn: HypervisorConnection, connector: HypervisorConnector | None = None) -> None:
+    """Sincroniza uma conexão. Erros ficam gravados em conn.ultimo_erro (não propaga)."""
+    try:
+        connector = connector or build_connector(conn)
+        now = agora()
+        hosts = {h.external_id: _upsert(db, Host, conn.id, h.external_id, nome=h.nome, cluster=h.cluster,
+                                        cpu_total=h.cpu_total, ram_total_gb=h.ram_total_gb, status=h.status,
+                                        cpu_cores=h.cpu_cores)
+                 for h in connector.list_hosts()}
+
+        # ponytail: VMs removidas do hypervisor continuam no banco; limpar quando virar problema
+        for v in connector.list_vms():
+            vm = _upsert(db, VirtualMachine, conn.id, v.external_id, host_id=hosts[v.host_external_id].id,
+                         nome=v.nome, vcpu=v.vcpu, ram_gb=v.ram_gb, disco_gb=v.disco_gb, so=v.so,
+                         status=v.status, ip=v.ip, ultima_sincronizacao=now)
+            if v.status != "ligada":
+                continue
+            ultimo = _utc(db.scalar(select(func.max(Metric.timestamp)).where(Metric.vm_id == vm.id)))
+            try:
+                pontos = connector.get_vm_metrics(v.external_id, ultimo or now - timedelta(days=30))  # 1ª coleta: o histórico que o hypervisor tiver
+            except Exception:
+                log.exception("falha ao coletar métricas da VM %s", v.nome)
+                continue
+            db.add_all(Metric(timestamp=p.timestamp, vm_id=vm.id, tipo=p.tipo, valor=p.valor)
+                       for p in pontos if ultimo is None or p.timestamp > ultimo)
+
+        conn.ultima_sincronizacao, conn.ultimo_erro = now, None
+        db.commit()
+    except Exception as e:
+        log.exception("falha ao sincronizar conexão %s", conn.nome)
+        db.rollback()
+        conn.ultimo_erro = str(e) or e.__class__.__name__
+        db.commit()
+    finally:
+        if connector:
+            connector.close()
+
+
+def collect_all() -> None:
+    with SessionLocal() as db:
+        for conn in db.scalars(select(HypervisorConnection).where(HypervisorConnection.ativo)).all():
+            sync_connection(db, conn)
+
+
+def collect_zabbix() -> None:
+    with SessionLocal() as db:
+        cfg = zabbix_config(db)
+        if cfg and cfg.get("ativo", True):
+            sync_zabbix_config(db, cfg)
+
+
+def sync_zabbix_config(db, cfg: dict) -> int:
+    """Puxa do Zabbix e guarda última sincronização/erro (mostrados em /settings). Não levanta."""
+    status = {"ultima_sincronizacao": None, "ultimo_erro": None, "eventos": 0}
+    try:
+        status["eventos"] = sync_zabbix(db, ZabbixClient(cfg["url"], cfg["token"], cfg.get("verificar_ssl", True)),
+                                       cfg.get("mapa"))
+        status["ultima_sincronizacao"] = datetime.now(timezone.utc).isoformat()
+    except Exception as e:
+        db.rollback()
+        log.exception("falha ao puxar incidentes do Zabbix")
+        status["ultimo_erro"] = str(e)[:500]
+    gravar(db, "zabbix_status", status)
+    return status["eventos"]
+
+
+def start_scheduler() -> BackgroundScheduler:
+    sched = BackgroundScheduler()
+    opts = dict(trigger="interval", minutes=settings.metrics_poll_interval_minutes,
+                next_run_time=datetime.now(timezone.utc), max_instances=1, coalesce=True)
+    sched.add_job(collect_all, **opts)
+    sched.add_job(collect_zabbix, **opts)  # sem config (interface ou .env) não faz nada
+    sched.start()
+    return sched

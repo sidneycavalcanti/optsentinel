@@ -1,0 +1,22 @@
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    # SQLite só para dev/teste sem Docker; em produção o compose injeta Postgres+TimescaleDB.
+    database_url: str = "sqlite:///./optsentinel.db"
+    encryption_key: str
+    metrics_poll_interval_minutes: int = 5
+    scheduler_enabled: bool = True
+
+    # Webhook de incidentes: sem token configurado, o endpoint recusa tudo.
+    webhook_token: str | None = None
+
+    # Pull opcional do Zabbix (API token do Zabbix 5.4+). Vazio = desligado.
+    zabbix_url: str | None = None
+    zabbix_token: str | None = None
+    zabbix_verificar_ssl: bool = True
+
+
+settings = Settings()

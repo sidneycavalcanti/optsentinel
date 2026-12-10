@@ -1,0 +1,37 @@
+"""Configurações salvas pela interface (tabela app_settings, valor criptografado)."""
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.core.crypto import decrypt_json, encrypt_json
+from app.core.models import AppSetting
+
+
+def ler(db: Session, chave: str) -> dict | None:
+    row = db.get(AppSetting, chave)
+    return decrypt_json(row.valor_criptografado) if row else None
+
+
+def gravar(db: Session, chave: str, valor: dict) -> None:
+    row = db.get(AppSetting, chave)
+    if row:
+        row.valor_criptografado = encrypt_json(valor)
+    else:
+        db.add(AppSetting(chave=chave, valor_criptografado=encrypt_json(valor)))
+    db.commit()
+
+
+def apagar(db: Session, chave: str) -> None:
+    if row := db.get(AppSetting, chave):
+        db.delete(row)
+        db.commit()
+
+
+def zabbix_config(db: Session) -> dict | None:
+    """O que foi salvo na interface vale; senão, as variáveis ZABBIX_* do .env."""
+    cfg = ler(db, "zabbix")
+    if cfg:
+        return {**cfg, "origem": "interface"}
+    if settings.zabbix_url and settings.zabbix_token:
+        return {"url": settings.zabbix_url, "token": settings.zabbix_token,
+                "verificar_ssl": settings.zabbix_verificar_ssl, "ativo": True, "origem": "env"}
+    return None

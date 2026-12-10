@@ -1,0 +1,39 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Paleta única do app. Status: verde ok, amarelo atenção, vermelho crítico, cinza sem dados.
+   Sempre acompanhados de ícone + texto (nunca só cor). */
+:root {
+  --background: 0 0% 98%;
+  --foreground: 220 15% 10%;
+  --card: 0 0% 100%;
+  --muted: 220 14% 94%;
+  --muted-foreground: 220 9% 40%;
+  --border: 220 13% 88%;
+  --ring: 217 91% 55%;
+  --primary: 217 91% 50%;
+  --primary-foreground: 0 0% 100%;
+
+  --status-ok: 129 89% 36%;        /* #0aac23 */
+  --status-atencao: 41 96% 53%;    /* #fbb315 */
+  --status-critico: 0 70% 55%;     /* #dc3c3d */
+  --status-sem-dados: 220 6% 55%;
+}
+
+.dark {
+  --background: 222 22% 7%;
+  --foreground: 210 20% 94%;
+  --card: 222 20% 10%;
+  --muted: 222 16% 15%;
+  --muted-foreground: 218 11% 62%;
+  --border: 222 14% 18%;
+  --ring: 217 91% 60%;
+  --primary: 217 91% 60%;
+  --primary-foreground: 222 22% 7%;
+}
+
+body {
+  @apply bg-background text-foreground antialiased;
+  font-feature-settings: "tnum";
+}

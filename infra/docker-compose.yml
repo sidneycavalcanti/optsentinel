@@ -1,0 +1,69 @@
+services:
+  db:
+    image: timescale/timescaledb:latest-pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-optsentinel}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      POSTGRES_DB: ${POSTGRES_DB:-optsentinel}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-optsentinel}"]
+      interval: 3s
+      retries: 20
+    ports:
+      - "5432:5432"
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+
+  backend:
+    build:
+      context: ../backend
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-optsentinel}:${POSTGRES_PASSWORD:-change-me}@db:5432/${POSTGRES_DB:-optsentinel}
+      REDIS_URL: redis://redis:6379/0
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    volumes:
+      - ../backend:/app
+
+  frontend:
+    build:
+      context: ../frontend
+    restart: unless-stopped
+    environment:
+      BACKEND_URL: http://backend:8000
+      WATCHPACK_POLLING: "true"  # hot-reload em bind mount no Windows/WSL
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+    volumes:
+      - ../frontend:/app
+      - /app/node_modules
+      - /app/.next
+
+  # Simulador de vCenter para dev/teste (docker compose --profile sim up).
+  # Cadastre em /connections: host=vcsim, porta=8989, usuário=user, senha=pass, sem verificar SSL.
+  vcsim:
+    image: vmware/vcsim:latest
+    profiles: ["sim"]
+    command: ["-l", "0.0.0.0:8989"]
+    ports:
+      - "8989:8989"
+
+volumes:
+  db_data:
