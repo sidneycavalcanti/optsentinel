@@ -1,0 +1,9 @@
+FROM node:20-alpine
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY . .
+# rewrites do next.config são fixados no build
+ENV BACKEND_URL=http://backend:8000 NEXT_TELEMETRY_DISABLED=1
+RUN npm run build
+CMD ["npm", "start"]
