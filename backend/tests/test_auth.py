@@ -24,6 +24,13 @@ def test_login_protege_api(monkeypatch):
     novo.post("/api/auth/logout")
     assert novo.get("/api/vms").status_code == 401
 
+    for _ in range(auth.MAX_FALHAS - 1):
+        novo.post("/api/auth/login", json={"usuario": "admin", "senha": "errada-123"})
+    # 5ª falha bloqueia; depois nem a senha certa entra até passar o bloqueio
+    assert novo.post("/api/auth/login", json={"usuario": "admin", "senha": "errada-123"}).status_code == 429
+    assert novo.post("/api/auth/login", json={"usuario": "admin", "senha": "senha-forte-1"}).status_code == 429
+    auth._falhas.clear()
+
     falso = TestClient(app, cookies={auth.COOKIE: auth.assinar({"u": "admin", "o": "local"})[:-3] + "AAA"})
     assert falso.get("/api/vms").status_code == 401  # assinatura adulterada
 

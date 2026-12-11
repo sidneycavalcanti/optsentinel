@@ -1,7 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Card as TremorCard, Metric, Text } from "@tremor/react";
 import { Cpu, MemoryStick, RefreshCw, Search, Server } from "lucide-react";
 import { api, type Saude, type VM } from "@/lib/api";
 import { STATUS, StatusBadge, UsageBar } from "@/components/status";
@@ -113,13 +112,13 @@ export default function DashboardPage() {
         {(["critico", "atencao", "ok", "sem_dados"] as const).map((s) => {
           const st = STATUS[s];
           return (
-            <TremorCard key={s} className="relative overflow-hidden p-5">
+            <Card key={s} className="relative overflow-hidden p-5">
               <div className={cn("absolute inset-x-0 top-0 h-1", st.bg)} aria-hidden />
-              <Text className="flex items-center gap-1.5">
+              <p className="text-sm text-muted-foreground flex items-center gap-1.5">
                 <st.icon className={cn("h-4 w-4", st.text)} aria-hidden /> VMs — {st.label}
-              </Text>
-              <Metric className="mt-1">{vms ? contagem[s] : "—"}</Metric>
-            </TremorCard>
+              </p>
+              <p className="mt-1 text-3xl font-semibold tabular-nums">{vms ? contagem[s] : "—"}</p>
+            </Card>
           );
         })}
       </section>

@@ -19,7 +19,7 @@ Detalhes técnicos de cada decisão estão em [`ARCHITECTURE.md`](ARCHITECTURE.m
 | Planejamento (antecipa a Fase 4) | pronta | Consolidação N+1 com economia por ano, previsão de capacidade, proteção contra sazonalidade, filtro por site e relatório em PDF |
 | 4 — Polimento restante | a fazer | — |
 
-Testes do backend: `cd backend && python -m pytest` (18 testes, conectores, Zabbix e IA mockados).
+Testes do backend: `cd backend && python -m pytest` (18 testes, conectores, Zabbix e IA mockados). Frontend: `cd frontend && npm run lint && npx next build`.
 
 ## 1. Instalar no servidor (Docker)
 

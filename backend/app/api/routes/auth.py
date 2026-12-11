@@ -18,9 +18,13 @@ router = APIRouter()
 COOKIE_SSO = "os_sso"
 
 
-def _cookie(resp: Response, usuario: str, origem: str) -> None:
+def _https(request: Request) -> bool:
+    return request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
+
+
+def _cookie(resp: Response, request: Request, usuario: str, origem: str) -> None:
     resp.set_cookie(auth.COOKIE, auth.assinar({"u": usuario, "o": origem}), max_age=auth.DURACAO_S,
-                    httponly=True, samesite="lax", path="/")
+                    httponly=True, samesite="lax", secure=_https(request), path="/")
 
 
 def usuario_atual(request: Request) -> dict:
@@ -45,20 +49,22 @@ def estado(request: Request, db: Session = Depends(get_db)):
 
 
 @router.post("/setup")
-def setup(body: Credenciais, response: Response, db: Session = Depends(get_db)):
+def setup(body: Credenciais, request: Request, response: Response, db: Session = Depends(get_db)):
     """Primeiro acesso: cria o administrador. Depois disso, fechado."""
     if auth.usuarios(db):
         raise HTTPException(409, "o administrador já foi criado")
     auth.salvar_usuario(db, body.usuario.strip(), body.senha)
-    _cookie(response, body.usuario.strip(), "local")
+    _cookie(response, request, body.usuario.strip(), "local")
     return {"ok": True}
 
 
 @router.post("/login")
-def login(body: Credenciais, response: Response, db: Session = Depends(get_db)):
+def login(body: Credenciais, request: Request, response: Response, db: Session = Depends(get_db)):
     if not auth.autenticar(db, body.usuario.strip(), body.senha):
+        if auth.bloqueado(body.usuario.strip()):
+            raise HTTPException(429, "muitas tentativas erradas; espere 15 minutos")
         raise HTTPException(401, "usuário ou senha inválidos")
-    _cookie(response, body.usuario.strip(), "local")
+    _cookie(response, request, body.usuario.strip(), "local")
     return {"ok": True}
 
 
@@ -113,7 +119,8 @@ def sso_login(request: Request, db: Session = Depends(get_db)):
         "redirect_uri": _base(request, cfg) + "/api/auth/sso/callback", "state": state, "nonce": nonce,
         "response_mode": "query"})
     resp = RedirectResponse(url)
-    resp.set_cookie(COOKIE_SSO, auth.assinar({"s": state, "n": nonce}, 600), max_age=600, httponly=True, samesite="lax", path="/")
+    resp.set_cookie(COOKIE_SSO, auth.assinar({"s": state, "n": nonce}, 600), max_age=600, httponly=True, samesite="lax",
+                    secure=_https(request), path="/")
     return resp
 
 
@@ -144,14 +151,15 @@ def sso_callback(request: Request, code: str = "", state: str = "", error_descri
     aud = claims.get("aud")
     if (cfg["client_id"] not in (aud if isinstance(aud, list) else [aud]) or claims.get("nonce") != pend["n"]
             or claims.get("exp", 0) < time.time()
-            or (cfg["provedor"] != "microsoft" and claims.get("iss", "").rstrip("/") != _issuer(cfg))):
+            # Microsoft publica o issuer com {tenantid}; como o tenant é fixo (não "common"), isso prende o login ao diretório.
+            or claims.get("iss", "").rstrip("/") != meta["issuer"].replace("{tenantid}", str(claims.get("tid"))).rstrip("/")):
         return _erro("token de login inválido")
     email = claims.get("email") or claims.get("preferred_username") or claims.get("upn") or ""
     if not auth.permitido(email, cfg.get("permitidos", [])):
         return _erro(f"{email or 'usuário'} não tem acesso a esta aplicação")
     resp = RedirectResponse("/dashboard")
     resp.delete_cookie(COOKIE_SSO, path="/")
-    _cookie(resp, email, "sso")
+    _cookie(resp, request, email, "sso")
     return resp
 
 
@@ -187,6 +195,9 @@ def put_sso(body: SSOIn, db: Session = Depends(get_db)):
         raise HTTPException(400, "informe o client secret")
     if body.provedor == "microsoft" and not (body.tenant or "").strip():
         raise HTTPException(400, "informe o tenant (ID do diretório)")
+    if body.provedor == "microsoft" and body.tenant.strip().lower() in ("common", "organizations", "consumers"):
+        # Multi-tenant deixaria qualquer diretório do mundo afirmar o e-mail da sua empresa.
+        raise HTTPException(400, "use o ID do diretório da empresa, não 'common'/'organizations'")
     if body.provedor == "oidc" and not (body.issuer or "").strip():
         raise HTTPException(400, "informe a URL do emissor (issuer)")
     try:

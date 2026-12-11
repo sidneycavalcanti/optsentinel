@@ -1,7 +1,6 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Card as TremorCard, Metric, Text } from "@tremor/react";
 import { ArrowDown, ArrowRight, ArrowUp, Equal, Hourglass, Info, Power, TriangleAlert } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api, type Acao, type Capacidade, type Fonte, type HostCap, type Recurso, type Saude, type VMCap } from "@/lib/api";
@@ -104,12 +103,12 @@ export default function CapacidadePage() {
 function Kpi({ titulo, valor, extra, saude, icon: Icon }: { titulo: string; valor?: number | string; extra?: string; saude: Saude; icon: typeof ArrowUp }) {
   const st = STATUS[saude];
   return (
-    <TremorCard className="relative overflow-hidden p-5">
+    <Card className="relative overflow-hidden p-5">
       <div className={cn("absolute inset-x-0 top-0 h-1", st.bg)} aria-hidden />
-      <Text className="flex items-center gap-1.5"><Icon className="h-4 w-4" aria-hidden /> {titulo}</Text>
-      <Metric className="mt-1">{valor ?? "—"}</Metric>
+      <p className="text-sm text-muted-foreground flex items-center gap-1.5"><Icon className="h-4 w-4" aria-hidden /> {titulo}</p>
+      <p className="mt-1 text-3xl font-semibold tabular-nums">{valor ?? "—"}</p>
       {extra && <p className="mt-1 text-xs text-muted-foreground">{extra}</p>}
-    </TremorCard>
+    </Card>
   );
 }
 

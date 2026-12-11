@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { useParams } from "next/navigation";
 import { ArrowLeft, Cpu, HardDrive, MemoryStick, Network, Server, Sparkles } from "lucide-react";
 import { api, type Incidente, type PontoHistorico, type TipoMetrica, type VM } from "@/lib/api";
 import { MetricChart } from "@/components/metric-chart";
@@ -24,7 +25,8 @@ const GRAFICOS: { tipo: TipoMetrica; titulo: string; unidade: string }[] = [
   { tipo: "net_mbps", titulo: "Rede", unidade: "Mbps" },
 ];
 
-export default function VmPage({ params }: { params: { id: string } }) {
+export default function VmPage() {
+  const params = useParams<{ id: string }>();
   const [vm, setVm] = useState<VM | null>(null);
   const [serie, setSerie] = useState<PontoHistorico[]>([]);
   const [incidentes, setIncidentes] = useState<Incidente[]>([]);

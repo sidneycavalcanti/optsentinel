@@ -62,9 +62,27 @@ def salvar_usuario(db: Session, login: str, senha: str) -> None:
     gravar(db, "usuarios", {**usuarios(db), login: {"hash": hash_senha(senha)}})
 
 
+# ponytail: contador em memória (1 processo uvicorn); mover para o banco se rodar com vários workers
+MAX_FALHAS, BLOQUEIO_S = 5, 15 * 60
+_falhas: dict[str, list[float]] = {}
+
+
+def bloqueado(login: str) -> bool:
+    recentes = [t for t in _falhas.get(login, []) if t > time.time() - BLOQUEIO_S]
+    _falhas[login] = recentes
+    return len(recentes) >= MAX_FALHAS
+
+
 def autenticar(db: Session, login: str, senha: str) -> bool:
+    """Falso também quando o login está bloqueado por excesso de tentativas (não chega a testar a senha)."""
+    if bloqueado(login):
+        return False
     u = usuarios(db).get(login)
-    return bool(u) and confere_senha(senha, u["hash"])
+    if u and confere_senha(senha, u["hash"]):
+        _falhas.pop(login, None)
+        return True
+    _falhas.setdefault(login, []).append(time.time())
+    return False
 
 
 def permitido(email: str, permitidos: list[str]) -> bool:

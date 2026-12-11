@@ -164,3 +164,13 @@ Fonte flexível por design — três caminhos, todos alimentando a mesma tabela 
   `month` (pontos de 30 min), então o dimensionamento já sai com confiança no primeiro dia. VMware (realtime) e
   Hyper-V seguem só com o recente.
 - `hosts.cpu_cores` (núcleos físicos) adicionado para a razão vCPU:pCPU.
+
+## Segurança (revisão de 11/12/2026)
+
+- Frontend em **Next.js 16 / React 19** (o 14 tinha falhas críticas sem correção). O **Tremor saiu**: só era usado em 2 cards de KPI e não suporta React 19; os cards usam o `Card` do shadcn.
+- `src/proxy.ts` (antigo `middleware.ts`): manda para `/login` quem não tem sessão e recusa escrita em `/api` vinda de outra origem (CSRF; vale também para outros apps na mesma máquina, como o Home Assistant). Chamadas sem `Origin` (webhook do Zabbix) passam e dependem do token.
+- Cabeçalhos: `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: same-origin`; otimizador de imagens do Next desligado.
+- Login: 5 senhas erradas bloqueiam o usuário por 15 min (contador em memória, 1 processo). Cookie `Secure` quando a requisição chega por HTTPS.
+- SSO: o `iss` do token é conferido com o emissor do provedor (também na Microsoft) e o tenant `common`/`organizations` é recusado.
+- Só a porta do frontend (8095) é exposta; banco e backend ficam na rede interna do compose.
+- Métricas com retenção de 400 dias no TimescaleDB (migration 0006): cobre a alta temporada do ano anterior.
