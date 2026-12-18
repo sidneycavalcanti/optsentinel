@@ -16,13 +16,20 @@ const LINKS = [
   { href: "/settings", label: "Configurações", icon: Settings },
 ];
 
+const PUBLICAS = ["/login", "/cadastro", "/confirmar", "/convite"];
+type Estado = { email: string | null; empresa: { nome: string; estado: string; trial_ate: string | null } | null };
+
 export function Nav() {
   const path = usePathname();
-  const [usuario, setUsuario] = useState<string | null>(null);
+  const publica = PUBLICAS.some((p) => path === p || path.startsWith(p + "/"));
+  const [estado, setEstado] = useState<Estado | null>(null);
   useEffect(() => {
-    if (path !== "/login") api<{ usuario: string | null }>("/auth/estado").then((e) => setUsuario(e.usuario)).catch(() => {});
-  }, [path]);
-  if (path === "/login") return null;
+    if (!publica) api<Estado>("/auth/estado").then(setEstado).catch(() => {});
+  }, [path, publica]);
+  if (publica) return null;
+  const trial = estado?.empresa?.estado === "trial" && estado.empresa.trial_ate
+    ? Math.max(0, Math.ceil((new Date(estado.empresa.trial_ate).getTime() - Date.now()) / 86_400_000))
+    : null;
   const sair = async () => {
     await api("/auth/logout", { method: "POST" });
     window.location.href = "/login";
@@ -50,7 +57,13 @@ export function Nav() {
           ))}
         </nav>
         <div className="ml-auto flex items-center gap-3 text-sm text-muted-foreground">
-          {usuario && <span className="hidden truncate sm:inline">{usuario}</span>}
+          {trial !== null && (
+            <span className="whitespace-nowrap rounded-md border border-status-atencao/40 px-2 py-0.5 text-xs text-status-atencao" title="Período de teste">
+              Teste: {trial} {trial === 1 ? "dia" : "dias"}
+            </span>
+          )}
+          {estado?.empresa && <span className="hidden whitespace-nowrap font-medium text-foreground lg:inline">{estado.empresa.nome}</span>}
+          {estado?.email && <span className="hidden truncate sm:inline">{estado.email}</span>}
           <button onClick={sair} className="flex items-center gap-1.5 rounded-md px-2 py-1.5 hover:bg-muted hover:text-foreground" title="Sair">
             <LogOut className="h-4 w-4" />
             <span className="hidden md:inline">Sair</span>

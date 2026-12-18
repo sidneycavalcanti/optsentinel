@@ -155,6 +155,10 @@ export function CardSSO() {
 }
 
 export function CardSenha() {
+  const sairTodos = async () => {
+    await api("/auth/sair-todos", { method: "POST" });
+    window.location.href = "/login";
+  };
   const [f, setF] = useState({ atual: "", nova: "", confirma: "" });
   const [msg, setMsg] = useState<{ ok: boolean; texto: string } | null>(null);
   const trocar = async (e: React.FormEvent) => {
@@ -172,15 +176,16 @@ export function CardSenha() {
     <Card>
       <CardHeader>
         <CardTitle>Minha senha</CardTitle>
-        <CardDescription>Só para o login local (usuário e senha).</CardDescription>
+        <CardDescription>Só para o login por e-mail e senha. Mínimo de 12 caracteres; trocar a senha encerra as outras sessões.</CardDescription>
       </CardHeader>
       <CardContent>
         <form onSubmit={trocar} className="grid gap-4 sm:grid-cols-3">
           <Campo id="atual" label="Senha atual"><Senha id="atual" autoComplete="current-password" value={f.atual} onChange={(e) => setF({ ...f, atual: e.target.value })} required /></Campo>
-          <Campo id="nova" label="Nova senha"><Senha id="nova" autoComplete="new-password" minLength={8} value={f.nova} onChange={(e) => setF({ ...f, nova: e.target.value })} required /></Campo>
-          <Campo id="confirma2" label="Confirme"><Senha id="confirma2" autoComplete="new-password" minLength={8} value={f.confirma} onChange={(e) => setF({ ...f, confirma: e.target.value })} required /></Campo>
+          <Campo id="nova" label="Nova senha"><Senha id="nova" autoComplete="new-password" minLength={12} value={f.nova} onChange={(e) => setF({ ...f, nova: e.target.value })} required /></Campo>
+          <Campo id="confirma2" label="Confirme"><Senha id="confirma2" autoComplete="new-password" minLength={12} value={f.confirma} onChange={(e) => setF({ ...f, confirma: e.target.value })} required /></Campo>
           <div className="flex items-center gap-3 sm:col-span-3">
             <Button type="submit"><KeyRound className="h-4 w-4" /> Trocar senha</Button>
+            <Button type="button" variant="outline" onClick={sairTodos}>Sair de todos os dispositivos</Button>
             {msg && <p className={`text-sm ${msg.ok ? "text-status-ok" : "text-status-critico"}`}>{msg.texto}</p>}
           </div>
         </form>

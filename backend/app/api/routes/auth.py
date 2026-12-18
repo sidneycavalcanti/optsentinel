@@ -35,7 +35,7 @@ def _ip(request: Request) -> str:
 def _empresa(db: Session, tenant_id: int | None) -> dict | None:
     t = db.get(Tenant, tenant_id) if tenant_id else None
     return t and {"nome": t.nome, "slug": t.slug, "estado": t.estado,
-                  "trial_ate": t.trial_ate and t.trial_ate.isoformat()}
+                  "trial_ate": t.trial_ate and sessoes._utc(t.trial_ate).isoformat()}
 
 
 @router.get("/estado")

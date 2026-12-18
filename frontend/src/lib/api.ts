@@ -1,10 +1,17 @@
+/** Cookie os_csrf repetido no header em toda escrita (double-submit; o backend recusa sem ele). */
+function csrf(): Record<string, string> {
+  if (typeof document === "undefined") return {};
+  const m = document.cookie.match(/(?:^|; )os_csrf=([^;]+)/);
+  return m ? { "x-csrf-token": decodeURIComponent(m[1]) } : {};
+}
+
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`/api${path}`, {
     ...init,
-    headers: { "Content-Type": "application/json", ...init?.headers },
+    headers: { "Content-Type": "application/json", ...(init?.method && init.method !== "GET" ? csrf() : {}), ...init?.headers },
     cache: "no-store",
   });
-  if (res.status === 401 && typeof window !== "undefined" && !path.startsWith("/auth/")) {
+  if (res.status === 401 && typeof window !== "undefined" && !path.startsWith("/auth/") && !path.startsWith("/cadastro")) {
     window.location.href = "/login";
   }
   if (!res.ok) {

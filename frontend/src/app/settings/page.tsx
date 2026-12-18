@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Senha } from "@/components/ui/senha";
 import { CardSenha, CardSSO } from "./acesso";
+import { CardUsuarios } from "./usuarios";
 import { CardIA } from "./ia";
 import { CardCustos } from "./custos";
 import { Label } from "@/components/ui/label";
@@ -27,6 +28,7 @@ const lerMapa = (txt: string) =>
   Object.fromEntries(txt.split("\n").map((l) => l.split("=").map((x) => x.trim())).filter(([k, v]) => k && v));
 
 export default function SettingsPage() {
+  const [eu, setEu] = useState<{ email: string | null; papel: string | null } | null>(null);
   const [cfg, setCfg] = useState<ZabbixCfg | null>(null);
   const [form, setForm] = useState({ url: "", token: "", verificar_ssl: true, ativo: true, mapa: "" });
   const [ocupado, setOcupado] = useState<"salvar" | "sync" | null>(null);
@@ -40,6 +42,7 @@ export default function SettingsPage() {
   const carregar = useCallback(() => api<ZabbixCfg>("/settings/zabbix").then(aplicar).catch((e) => setErro(e.message)), []);
   useEffect(() => {
     carregar();
+    api<{ email: string | null; papel: string | null }>("/auth/estado").then(setEu).catch(() => {});
   }, [carregar]);
 
   const executar = async (tipo: "salvar" | "sync", fn: () => Promise<ZabbixCfg>) => {
@@ -171,7 +174,8 @@ export default function SettingsPage() {
 
       <CardIA />
       <CardCustos />
-      <CardSSO />
+      {eu?.papel === "admin" && <CardUsuarios euEmail={eu.email} />}
+      {eu?.papel === "admin" && <CardSSO />}
       <CardSenha />
     </div>
   );
