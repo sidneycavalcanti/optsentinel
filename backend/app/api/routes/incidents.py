@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.alerts_ingest import registrar
 from app.core.config import settings
+from app.core.tenancy import usar_tenant
 from app.core.db import get_db
 from app.core.models import Incident, agora
 
@@ -37,12 +38,14 @@ def webhook(body: WebhookIn, x_webhook_token: str | None = Header(None), db: Ses
     if not settings.webhook_token or not secrets.compare_digest(x_webhook_token or "", settings.webhook_token):
         raise HTTPException(401, "token do webhook inválido ou WEBHOOK_TOKEN não configurado")
     quando = body.timestamp or agora()
-    inc = registrar(
-        db, origem=body.origem, alvos=[body.vm or "", body.host or ""], severidade=body.severidade,
-        titulo=body.titulo, descricao=body.descricao, external_id=body.id_externo,
-        aberto_em=None if body.resolvido else quando, resolvido_em=quando if body.resolvido else None,
-    )
-    db.commit()
+    # ponytail: WEBHOOK_TOKEN global cai no Lab; o coletor (plano 2) traz token por empresa
+    with usar_tenant(settings.tenant_webhook):
+        inc = registrar(
+            db, origem=body.origem, alvos=[body.vm or "", body.host or ""], severidade=body.severidade,
+            titulo=body.titulo, descricao=body.descricao, external_id=body.id_externo,
+            aberto_em=None if body.resolvido else quando, resolvido_em=quando if body.resolvido else None,
+        )
+        db.commit()
     return {"id": inc.id, "vm_id": inc.vm_id, "host_id": inc.host_id, "associado": bool(inc.vm_id or inc.host_id)}
 
 

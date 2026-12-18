@@ -1,4 +1,5 @@
 """Login local, SSO OpenID Connect e configuração do SSO."""
+import hashlib
 import json
 import secrets
 import time
@@ -118,6 +119,11 @@ def trocar_senha(body: TrocaSenha, request: Request, response: Response, s=Depen
 
 # ---------- SSO (OpenID Connect, fluxo authorization code) ----------
 
+def _pkce() -> tuple[str, str]:
+    v = secrets.token_urlsafe(48)
+    return v, auth._b64(hashlib.sha256(v.encode()).digest())
+
+
 def _issuer(cfg: dict) -> str:
     if cfg["provedor"] == "microsoft":
         return f"https://login.microsoftonline.com/{cfg['tenant']}/v2.0"
@@ -138,18 +144,23 @@ def _base(request: Request, cfg: dict) -> str:
 
 
 @router.get("/sso/login")
-def sso_login(request: Request, db: Session = Depends(get_db)):
-    cfg = ler(db, "sso")
+def sso_login(request: Request, empresa: str, db: Session = Depends(get_db)):
+    t = db.query(Tenant).filter_by(slug=empresa).one_or_none()
+    if not t:
+        raise HTTPException(404, "empresa não encontrada")
+    with usar_tenant(t.id):
+        cfg = ler(db, "sso")
     if not cfg or not cfg.get("ativo"):
         raise HTTPException(404, "SSO não configurado")
     state, nonce = secrets.token_urlsafe(24), secrets.token_urlsafe(24)
+    verifier, challenge = _pkce()
     url = _descoberta(cfg)["authorization_endpoint"] + "?" + urlencode({
         "client_id": cfg["client_id"], "response_type": "code", "scope": "openid email profile",
         "redirect_uri": _base(request, cfg) + "/api/auth/sso/callback", "state": state, "nonce": nonce,
-        "response_mode": "query"})
+        "response_mode": "query", "code_challenge": challenge, "code_challenge_method": "S256"})
     resp = RedirectResponse(url)
-    resp.set_cookie(COOKIE_SSO, auth.assinar({"s": state, "n": nonce}, 600), max_age=600, httponly=True, samesite="lax",
-                    secure=sessoes.https(request), path="/")
+    resp.set_cookie(COOKIE_SSO, auth.assinar({"s": state, "n": nonce, "v": verifier, "t": t.id}, 600), max_age=600,
+                    httponly=True, samesite="lax", secure=sessoes.https(request), path="/")
     return resp
 
 
@@ -160,17 +171,21 @@ def _erro(msg: str) -> RedirectResponse:
 @router.get("/sso/callback")
 def sso_callback(request: Request, code: str = "", state: str = "", error_description: str = "",
                  db: Session = Depends(get_db)):
-    cfg = ler(db, "sso") or {}
     pend = auth.verificar(request.cookies.get(COOKIE_SSO))
     if error_description:
         return _erro(error_description[:200])
-    if not cfg.get("ativo") or not pend or not code or not secrets.compare_digest(state, pend["s"]):
+    if not pend or not code or not secrets.compare_digest(state, pend["s"]):
         return _erro("sessão de login expirada; tente de novo")
+    with usar_tenant(pend["t"]):
+        cfg = ler(db, "sso") or {}
+    if not cfg.get("ativo"):
+        return _erro("SSO desta empresa está desligado")
     try:
         meta = _descoberta(cfg)
         r = httpx.post(meta["token_endpoint"], timeout=15, data={
             "grant_type": "authorization_code", "code": code, "client_id": cfg["client_id"],
-            "client_secret": cfg["client_secret"], "redirect_uri": _base(request, cfg) + "/api/auth/sso/callback"})
+            "client_secret": cfg["client_secret"], "redirect_uri": _base(request, cfg) + "/api/auth/sso/callback",
+            "code_verifier": pend["v"]})
         r.raise_for_status()
         # id_token recebido direto do token endpoint por TLS, autenticado com o client secret:
         # a OIDC Core (3.1.3.7) dispensa checar a assinatura nesse caso; conferimos aud, iss, nonce e exp.
@@ -188,7 +203,7 @@ def sso_callback(request: Request, code: str = "", state: str = "", error_descri
         return _erro(f"{email or 'usuário'} não tem acesso a esta aplicação")
     resp = RedirectResponse("/dashboard")
     resp.delete_cookie(COOKIE_SSO, path="/")
-    token = sessoes.criar(db, email=email.lower(), papel="admin", origem="sso", tenant_id=pend.get("t"), ip=_ip(request))
+    token = sessoes.criar(db, email=email.lower(), papel="admin", origem="sso", tenant_id=pend["t"], ip=_ip(request))
     sessoes.gravar_cookies(resp, request, token)
     return resp
 

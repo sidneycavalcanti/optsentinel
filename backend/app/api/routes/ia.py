@@ -1,4 +1,5 @@
 """Configuração do provedor de IA, análise automática do ambiente e chat."""
+import contextvars
 import threading
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -42,7 +43,8 @@ def _analisar_em_segundo_plano():
     def rodar():
         with SessionLocal() as db:
             gerar_analise(db)
-    threading.Thread(target=rodar, daemon=True).start()
+    ctx = contextvars.copy_context()  # leva a empresa atual para a thread
+    threading.Thread(target=ctx.run, args=(rodar,), daemon=True).start()
 
 
 @router.get("/config")

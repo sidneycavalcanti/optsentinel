@@ -14,10 +14,27 @@ from app.core.app_settings import gravar, zabbix_config
 from app.core.config import settings
 from app.core.crypto import decrypt_json
 from app.core.db import SessionLocal
-from app.core.models import Host, HypervisorConnection, Metric, VirtualMachine, agora
+from app.core.models import Host, HypervisorConnection, Metric, Tenant, VirtualMachine, agora
+from app.core.tenancy import usar_tenant
 from app.core.zabbix_client import ZabbixClient
 
 log = logging.getLogger(__name__)
+ESTADOS_COLETA = ("trial", "ativo", "carencia")
+
+
+def por_empresa(fn):
+    """Roda o job uma vez por empresa ativa, com o tenant no contexto. Erro numa empresa não para as outras."""
+    def rodar():
+        with SessionLocal() as db:
+            ids = db.scalars(select(Tenant.id).where(Tenant.estado.in_(ESTADOS_COLETA)).order_by(Tenant.id)).all()
+        for tid in ids:
+            with usar_tenant(tid):
+                try:
+                    fn()
+                except Exception:
+                    log.exception("job %s falhou na empresa %s", getattr(fn, "__name__", fn), tid)
+    rodar.__name__ = f"por_empresa_{getattr(fn, '__name__', 'job')}"
+    return rodar
 
 
 def build_connector(conn: HypervisorConnection) -> HypervisorConnector:
@@ -125,10 +142,10 @@ def start_scheduler() -> BackgroundScheduler:
     sched = BackgroundScheduler()
     opts = dict(trigger="interval", minutes=settings.metrics_poll_interval_minutes,
                 next_run_time=datetime.now(timezone.utc), max_instances=1, coalesce=True)
-    sched.add_job(collect_all, **opts)
-    sched.add_job(collect_zabbix, **opts)  # sem config (interface ou .env) não faz nada
+    sched.add_job(por_empresa(collect_all), **opts)
+    sched.add_job(por_empresa(collect_zabbix), **opts)  # sem config (interface ou .env) não faz nada
     # Análise da IA: todo dia (cron em UTC; padrão 9h UTC = 6h de Brasília). Sem IA configurada, não faz nada.
-    sched.add_job(analise_ia_diaria, CronTrigger.from_crontab(settings.ia_analise_cron, timezone="UTC"),
+    sched.add_job(por_empresa(analise_ia_diaria), CronTrigger.from_crontab(settings.ia_analise_cron, timezone="UTC"),
                   max_instances=1, coalesce=True)
     sched.start()
     return sched
