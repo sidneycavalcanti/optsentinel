@@ -13,15 +13,15 @@ def _row(db: Session, chave: str) -> AppSetting | None:
 
 def ler(db: Session, chave: str) -> dict | None:
     row = _row(db, chave)
-    return decrypt_json(row.valor_criptografado) if row else None
+    return decrypt_json(row.valor_criptografado, f"setting:{chave}") if row else None
 
 
 def gravar(db: Session, chave: str, valor: dict) -> None:
     row = _row(db, chave)
     if row:
-        row.valor_criptografado = encrypt_json(valor)
+        row.valor_criptografado = encrypt_json(valor, f"setting:{chave}")
     else:
-        db.add(AppSetting(chave=chave, valor_criptografado=encrypt_json(valor)))
+        db.add(AppSetting(chave=chave, valor_criptografado=encrypt_json(valor, f"setting:{chave}")))
     db.commit()
 
 

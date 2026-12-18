@@ -1,9 +1,11 @@
+import base64
 import os
 import tempfile
 
 from cryptography.fernet import Fernet
 
 # precisa rodar antes de importar app.* (settings é lido no import)
+os.environ["MASTER_KEYS"] = "1:" + base64.b64encode(os.urandom(32)).decode()
 os.environ["ENCRYPTION_KEY"] = Fernet.generate_key().decode()
 os.environ["DATABASE_URL"] = f"sqlite:///{tempfile.mkdtemp()}/test.db"
 os.environ["SCHEDULER_ENABLED"] = "false"
@@ -16,10 +18,11 @@ import pytest  # noqa: E402
 @pytest.fixture(scope="session", autouse=True)
 def _schema():
     from app.core.db import SessionLocal, engine
+    from app.core import crypto
     from app.core.models import Base, Tenant
     Base.metadata.create_all(engine)
     with SessionLocal() as db:
-        db.add(Tenant(id=1, nome="Lab", slug="lab", estado="ativo", dek_cifrada=b""))
+        db.add(Tenant(id=1, nome="Lab", slug="lab", estado="ativo", dek_cifrada=crypto.embrulhar_dek(crypto.nova_dek(), 1)))
         db.commit()
 
 

@@ -3,6 +3,7 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
+from app.core import crypto
 from app.core.db import SessionLocal
 from app.core.models import HypervisorConnection, Tenant
 from app.core.tenancy import usar_tenant, visao_global
@@ -45,7 +46,7 @@ def test_sem_tenant_nao_le_nem_grava():
 def test_app_settings_por_tenant():
     from app.core.app_settings import gravar, ler
     with SessionLocal() as db:
-        db.add(Tenant(id=903, nome="C", slug="c-903", dek_cifrada=b""))
+        db.add(Tenant(id=903, nome="C", slug="c-903", dek_cifrada=crypto.embrulhar_dek(crypto.nova_dek(), 903)))
         db.commit()
     with usar_tenant(1), SessionLocal() as db:
         gravar(db, "teste_iso", {"v": 1})
