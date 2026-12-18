@@ -1,21 +1,14 @@
-"""Login: usuários locais (senha com scrypt) + SSO OpenID Connect (Microsoft 365/Entra ID, Google, Keycloak...).
-
-Sessão = cookie httpOnly assinado com HMAC (chave derivada da ENCRYPTION_KEY), sem estado no servidor.
-"""
+"""Assinatura HMAC de dados curtos (state do SSO/Google, cadastro pendente), bloqueio por tentativas
+e regra de e-mails permitidos no SSO. A sessão de login fica no banco (app.core.sessoes)."""
 import base64
 import hashlib
 import hmac
 import json
-import os
 import time
 
-from sqlalchemy.orm import Session
-
-from app.core.app_settings import gravar, ler
 from app.core.config import settings
 
-COOKIE = "os_sessao"
-DURACAO_S = 12 * 3600
+DURACAO_S = 600
 _CHAVE = hashlib.sha256(b"optsentinel-sessao:" + settings.encryption_key.encode()).digest()
 
 
@@ -43,46 +36,23 @@ def verificar(token: str | None) -> dict | None:
         return None
 
 
-def hash_senha(senha: str) -> str:
-    sal = os.urandom(16)
-    return _b64(sal) + "$" + _b64(hashlib.scrypt(senha.encode(), salt=sal, n=2**14, r=8, p=1))
-
-
-def confere_senha(senha: str, guardado: str) -> bool:
-    sal, h = guardado.split("$")
-    return hmac.compare_digest(_unb64(h), hashlib.scrypt(senha.encode(), salt=_unb64(sal), n=2**14, r=8, p=1))
-
-
-# Usuários locais ficam em app_settings["usuarios"] (criptografado): {login: {"hash": ...}}
-def usuarios(db: Session) -> dict:
-    return ler(db, "usuarios") or {}
-
-
-def salvar_usuario(db: Session, login: str, senha: str) -> None:
-    gravar(db, "usuarios", {**usuarios(db), login: {"hash": hash_senha(senha)}})
-
-
 # ponytail: contador em memória (1 processo uvicorn); mover para o banco se rodar com vários workers
-MAX_FALHAS, BLOQUEIO_S = 5, 15 * 60
+MAX_FALHAS, MAX_FALHAS_IP, BLOQUEIO_S = 5, 20, 15 * 60
 _falhas: dict[str, list[float]] = {}
 
 
-def bloqueado(login: str) -> bool:
-    recentes = [t for t in _falhas.get(login, []) if t > time.time() - BLOQUEIO_S]
-    _falhas[login] = recentes
-    return len(recentes) >= MAX_FALHAS
+def bloqueado(chave: str, maximo: int = MAX_FALHAS) -> bool:
+    recentes = [t for t in _falhas.get(chave, []) if t > time.time() - BLOQUEIO_S]
+    _falhas[chave] = recentes
+    return len(recentes) >= maximo
 
 
-def autenticar(db: Session, login: str, senha: str) -> bool:
-    """Falso também quando o login está bloqueado por excesso de tentativas (não chega a testar a senha)."""
-    if bloqueado(login):
-        return False
-    u = usuarios(db).get(login)
-    if u and confere_senha(senha, u["hash"]):
-        _falhas.pop(login, None)
-        return True
-    _falhas.setdefault(login, []).append(time.time())
-    return False
+def registrar_falha(chave: str) -> None:
+    _falhas.setdefault(chave, []).append(time.time())
+
+
+def limpar_falhas(chave: str) -> None:
+    _falhas.pop(chave, None)
 
 
 def permitido(email: str, permitidos: list[str]) -> bool:

@@ -10,7 +10,11 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.core import auth
+from app.api.deps import exige_admin, sessao_atual
+from app.core import auth, senhas, sessoes
+from app.core.config import settings
+from app.core.models import Tenant, Usuario
+from app.core.tenancy import usar_tenant
 from app.core.app_settings import apagar, gravar, ler
 from app.core.db import get_db
 
@@ -18,72 +22,97 @@ router = APIRouter()
 COOKIE_SSO = "os_sso"
 
 
-def _https(request: Request) -> bool:
-    return request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
-
-
-def _cookie(resp: Response, request: Request, usuario: str, origem: str) -> None:
-    resp.set_cookie(auth.COOKIE, auth.assinar({"u": usuario, "o": origem}), max_age=auth.DURACAO_S,
-                    httponly=True, samesite="lax", secure=_https(request), path="/")
-
-
-def usuario_atual(request: Request) -> dict:
-    s = auth.verificar(request.cookies.get(auth.COOKIE))
-    if not s:
-        raise HTTPException(401, "faça login")
-    return s
-
-
 class Credenciais(BaseModel):
-    usuario: str = Field(min_length=1, max_length=64)
-    senha: str = Field(min_length=8, max_length=256)
+    email: str = Field(min_length=1, max_length=255)
+    senha: str = Field(min_length=1, max_length=256)
+
+
+def _ip(request: Request) -> str:
+    return (request.headers.get("x-forwarded-for") or (request.client.host if request.client else "")).split(",")[0].strip()
+
+
+def _empresa(db: Session, tenant_id: int | None) -> dict | None:
+    t = db.get(Tenant, tenant_id) if tenant_id else None
+    return t and {"nome": t.nome, "slug": t.slug, "estado": t.estado,
+                  "trial_ate": t.trial_ate and t.trial_ate.isoformat()}
 
 
 @router.get("/estado")
-def estado(request: Request, db: Session = Depends(get_db)):
-    s = auth.verificar(request.cookies.get(auth.COOKIE))
-    sso = ler(db, "sso") or {}
-    return {"logado": bool(s), "usuario": s and s["u"], "origem": s and s["o"],
-            "precisa_configurar": not auth.usuarios(db),
-            "sso": {"ativo": bool(sso.get("ativo")), "nome": sso.get("nome_botao") or "Microsoft 365"}}
+def estado(request: Request, response: Response, empresa: str | None = None, db: Session = Depends(get_db)):
+    sessoes.garantir_csrf(response, request)
+    s = request.state.sessao
+    sso = {"ativo": False, "nome": "Microsoft 365"}
+    if empresa and (t := db.query(Tenant).filter_by(slug=empresa).one_or_none()):
+        with usar_tenant(t.id):
+            cfg = ler(db, "sso") or {}
+        sso = {"ativo": bool(cfg.get("ativo")), "nome": cfg.get("nome_botao") or "Microsoft 365"}
+    return {"logado": bool(s), "email": s and s.email, "papel": s and s.papel, "origem": s and s.origem,
+            "empresa": s and _empresa(db, s.tenant_id), "sso": sso,
+            "google": bool(settings.google_client_id), "cadastro_aberto": True}
 
 
-@router.post("/setup")
-def setup(body: Credenciais, request: Request, response: Response, db: Session = Depends(get_db)):
-    """Primeiro acesso: cria o administrador. Depois disso, fechado."""
-    if auth.usuarios(db):
-        raise HTTPException(409, "o administrador já foi criado")
-    auth.salvar_usuario(db, body.usuario.strip(), body.senha)
-    _cookie(response, request, body.usuario.strip(), "local")
-    return {"ok": True}
+def entrar(db: Session, request: Request, response: Response, u: Usuario, origem: str) -> None:
+    token = sessoes.criar(db, email=u.email, papel=u.papel, origem=origem, tenant_id=u.tenant_id,
+                          usuario_id=u.id, ip=_ip(request))
+    sessoes.gravar_cookies(response, request, token)
 
 
 @router.post("/login")
 def login(body: Credenciais, request: Request, response: Response, db: Session = Depends(get_db)):
-    if not auth.autenticar(db, body.usuario.strip(), body.senha):
-        if auth.bloqueado(body.usuario.strip()):
+    email, ip = body.email.strip().lower(), _ip(request)
+    if auth.bloqueado("u:" + email) or auth.bloqueado("ip:" + ip, auth.MAX_FALHAS_IP):
+        raise HTTPException(429, "muitas tentativas erradas; espere 15 minutos")
+    u = db.query(Usuario).filter_by(email=email).one_or_none()
+    if not u or not u.senha_hash or not senhas.confere_senha(body.senha, u.senha_hash):
+        auth.registrar_falha("u:" + email)
+        auth.registrar_falha("ip:" + ip)
+        if auth.bloqueado("u:" + email):
             raise HTTPException(429, "muitas tentativas erradas; espere 15 minutos")
-        raise HTTPException(401, "usuário ou senha inválidos")
-    _cookie(response, request, body.usuario.strip(), "local")
+        raise HTTPException(401, "e-mail ou senha inválidos")
+    if not u.email_confirmado:
+        raise HTTPException(403, "confirme seu e-mail pelo link que enviamos")
+    auth.limpar_falhas("u:" + email)
+    if senhas.precisa_rehash(u.senha_hash):
+        u.senha_hash = senhas.hash_senha(body.senha)
+        db.commit()
+    entrar(db, request, response, u, "local")
     return {"ok": True}
 
 
 @router.post("/logout")
-def logout(response: Response):
-    response.delete_cookie(auth.COOKIE, path="/")
+def logout(request: Request, response: Response, db: Session = Depends(get_db)):
+    sessoes.revogar(db, sessoes.token_do_request(request))
+    sessoes.apagar_cookies(response)
+    return {"ok": True}
+
+
+@router.post("/sair-todos")
+def sair_todos(request: Request, response: Response, s=Depends(sessao_atual), db: Session = Depends(get_db)):
+    if s.usuario_id:
+        sessoes.revogar_usuario(db, s.usuario_id)
+    else:
+        sessoes.revogar(db, sessoes.token_do_request(request))
+    sessoes.apagar_cookies(response)
     return {"ok": True}
 
 
 class TrocaSenha(BaseModel):
     atual: str
-    nova: str = Field(min_length=8, max_length=256)
+    nova: str = Field(max_length=256)
 
 
 @router.post("/senha")
-def trocar_senha(body: TrocaSenha, s: dict = Depends(usuario_atual), db: Session = Depends(get_db)):
-    if s["o"] != "local" or not auth.autenticar(db, s["u"], body.atual):
+def trocar_senha(body: TrocaSenha, request: Request, response: Response, s=Depends(sessao_atual),
+                 db: Session = Depends(get_db)):
+    u = db.get(Usuario, s.usuario_id) if s.usuario_id else None
+    if not u or not u.senha_hash or not senhas.confere_senha(body.atual, u.senha_hash):
         raise HTTPException(400, "senha atual incorreta")
-    auth.salvar_usuario(db, s["u"], body.nova)
+    if erro := senhas.problema_senha_nova(body.nova):
+        raise HTTPException(400, erro)
+    u.senha_hash = senhas.hash_senha(body.nova)
+    db.commit()
+    sessoes.revogar_usuario(db, u.id)  # derruba as outras sessões e emite uma nova para esta
+    entrar(db, request, response, u, s.origem)
     return {"ok": True}
 
 
@@ -120,7 +149,7 @@ def sso_login(request: Request, db: Session = Depends(get_db)):
         "response_mode": "query"})
     resp = RedirectResponse(url)
     resp.set_cookie(COOKIE_SSO, auth.assinar({"s": state, "n": nonce}, 600), max_age=600, httponly=True, samesite="lax",
-                    secure=_https(request), path="/")
+                    secure=sessoes.https(request), path="/")
     return resp
 
 
@@ -159,7 +188,8 @@ def sso_callback(request: Request, code: str = "", state: str = "", error_descri
         return _erro(f"{email or 'usuário'} não tem acesso a esta aplicação")
     resp = RedirectResponse("/dashboard")
     resp.delete_cookie(COOKIE_SSO, path="/")
-    _cookie(resp, request, email, "sso")
+    token = sessoes.criar(db, email=email.lower(), papel="admin", origem="sso", tenant_id=pend.get("t"), ip=_ip(request))
+    sessoes.gravar_cookies(resp, request, token)
     return resp
 
 
@@ -181,12 +211,12 @@ def _sso_out(cfg: dict | None) -> dict:
                                                                  "url_publica", "nome_botao", "ativo")}}
 
 
-@router.get("/sso", dependencies=[Depends(usuario_atual)])
+@router.get("/sso", dependencies=[Depends(exige_admin)])
 def get_sso(db: Session = Depends(get_db)):
     return _sso_out(ler(db, "sso"))
 
 
-@router.put("/sso", dependencies=[Depends(usuario_atual)])
+@router.put("/sso", dependencies=[Depends(exige_admin)])
 def put_sso(body: SSOIn, db: Session = Depends(get_db)):
     atual = ler(db, "sso") or {}
     cfg = body.model_dump()
@@ -208,6 +238,6 @@ def put_sso(body: SSOIn, db: Session = Depends(get_db)):
     return _sso_out(cfg)
 
 
-@router.delete("/sso", status_code=204, dependencies=[Depends(usuario_atual)])
+@router.delete("/sso", status_code=204, dependencies=[Depends(exige_admin)])
 def delete_sso(db: Session = Depends(get_db)):
     apagar(db, "sso")

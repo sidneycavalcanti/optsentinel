@@ -3,7 +3,6 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import case, select
 from sqlalchemy.orm import Session
 
-from app.core import auth
 from app.core.db import get_db
 from app.core.models import Host, Recommendation, VirtualMachine
 from app.core.recomendacoes import aprovar, rejeitar, sincronizar
@@ -21,7 +20,8 @@ def _out(r: Recommendation, vm: str, host: str) -> dict:
 
 
 def _quem(request: Request) -> str:
-    return (auth.verificar(request.cookies.get(auth.COOKIE)) or {}).get("u") or "usuário"
+    s = getattr(request.state, "sessao", None)
+    return s.email if s else "usuário"
 
 
 @router.get("")

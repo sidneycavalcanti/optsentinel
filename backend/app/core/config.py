@@ -11,6 +11,8 @@ class Settings(BaseSettings):
     # Vazio = v1 derivada da ENCRYPTION_KEY (HKDF), para o lab subir sem variável nova.
     master_keys: str | None = None
     hibp_enabled: bool = True  # checa senha nova no Have I Been Pwned (k-anonymity)
+    google_client_id: str | None = None
+    google_client_secret: str | None = None
     metrics_poll_interval_minutes: int = 5
     scheduler_enabled: bool = True
     ia_analise_cron: str = "0 9 * * *"  # UTC
