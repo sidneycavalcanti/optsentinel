@@ -84,8 +84,8 @@ Transformar o OptSentinel (hoje self-hosted, um cliente) em produto SaaS:
 `hypervisor_connections`, `hosts`, `virtual_machines`, `metrics`, `incidents`, `recommendations` e `app_settings` ganham `tenant_id NOT NULL` e uma política RLS:
 
 ```sql
-ALTER TABLE x ENABLE ROW LEVEL SECURITY; ALTER TABLE x FORCE ROW LEVEL SECURITY;
-CREATE POLICY tenant ON x USING (tenant_id = current_setting('app.tenant')::int);
+ALTER TABLE x ENABLE ROW LEVEL SECURITY;  -- sem FORCE: o app conecta como os_app, que não é dono
+CREATE POLICY tenant_isolamento ON x USING (tenant_id = NULLIF(current_setting('app.tenant', true), '')::int) WITH CHECK (mesma condição);
 ```
 
 - O usuário de banco do app **não** é dono das tabelas: as migrations rodam com outro papel. Assim o RLS vale de verdade.
@@ -218,7 +218,7 @@ bloqueado ──(retencao_dias)──► dados apagados (aviso por e-mail no avi
 - A ingestão leva `timestamp` e nonce (anti-replay). O coletor pode ser revogado no painel, o que tem efeito imediato.
 
 **Isolamento e banco**
-- RLS com `FORCE` e papéis separados: `os_migrate` (dono do schema), `os_app` (sujeito ao RLS) e `os_owner` (`BYPASSRLS`, usado só em `/api/owner/*` e com auditoria).
+- RLS sem `FORCE` (com `FORCE`, as migrations também ficariam presas ao RLS e não conseguiriam mexer nos dados) e com papéis separados. O app nunca conecta como dono das tabelas: `os_migrate` (dono do schema), `os_app` (sujeito ao RLS) e `os_owner` (`BYPASSRLS`, usado só em `/api/owner/*` e com auditoria).
 - Backups cifrados (`age`), com retenção definida e teste de restauração.
 
 **Integrações**
