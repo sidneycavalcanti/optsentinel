@@ -5,8 +5,8 @@ import tempfile
 from cryptography.fernet import Fernet
 
 # precisa rodar antes de importar app.* (settings é lido no import)
-os.environ["MASTER_KEYS"] = "1:" + base64.b64encode(os.urandom(32)).decode()
-os.environ["ENCRYPTION_KEY"] = Fernet.generate_key().decode()
+os.environ.setdefault("MASTER_KEYS", "1:" + base64.b64encode(os.urandom(32)).decode())
+os.environ.setdefault("ENCRYPTION_KEY", Fernet.generate_key().decode())  # test-pg.sh passa as da migration
 os.environ["DATABASE_URL"] = f"sqlite:///{tempfile.mkdtemp()}/test.db"
 os.environ["SCHEDULER_ENABLED"] = "false"
 os.environ["AUTH_ENABLED"] = "false"  # test_auth.py liga de novo

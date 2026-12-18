@@ -6,6 +6,8 @@ class Settings(BaseSettings):
 
     # SQLite só para dev/teste sem Docker; em produção o compose injeta Postgres+TimescaleDB.
     database_url: str = "sqlite:///./optsentinel.db"
+    migrate_database_url: str | None = None  # dono do schema (migrations); vazio = DATABASE_URL
+    app_db_password: str | None = None  # a migration 0007 cria o papel os_app com esta senha
     encryption_key: str
     # KEKs versionadas: "1:<base64 de 32 bytes>,2:<...>". A maior versão cifra; todas decifram.
     # Vazio = v1 derivada da ENCRYPTION_KEY (HKDF), para o lab subir sem variável nova.
