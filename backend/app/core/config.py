@@ -13,6 +13,12 @@ class Settings(BaseSettings):
     hibp_enabled: bool = True  # checa senha nova no Have I Been Pwned (k-anonymity)
     google_client_id: str | None = None
     google_client_secret: str | None = None
+    public_url: str = "http://localhost:3000"  # base dos links de e-mail e do redirect do Google
+    smtp_host: str | None = None  # Brevo: smtp-relay.brevo.com
+    smtp_port: int = 587
+    smtp_usuario: str | None = None
+    smtp_senha: str | None = None
+    smtp_remetente: str = "OptSentinel <nao-responda@optsentinel.local>"
     metrics_poll_interval_minutes: int = 5
     scheduler_enabled: bool = True
     ia_analise_cron: str = "0 9 * * *"  # UTC

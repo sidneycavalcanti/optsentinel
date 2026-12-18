@@ -7,7 +7,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from app.api.routes import auth as auth_routes, capacity, ia, connections, incidents, recomendacoes, settings as settings_routes, vms
+from app.api.routes import auth as auth_routes, cadastro, capacity, usuarios, ia, connections, incidents, recomendacoes, settings as settings_routes, vms
 from app.core import sessoes
 from app.core.db import SessionLocal
 from app.core.tenancy import usar_tenant
@@ -80,6 +80,8 @@ def health():
 
 
 app.include_router(auth_routes.router, prefix="/api/auth")
+app.include_router(cadastro.router, prefix="/api/cadastro")
+app.include_router(usuarios.router, prefix="/api/usuarios")
 app.include_router(connections.router, prefix="/api/connections")
 app.include_router(vms.router, prefix="/api/vms")
 app.include_router(incidents.router, prefix="/api/incidents")
