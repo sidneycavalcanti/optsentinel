@@ -4,6 +4,8 @@ from datetime import datetime, timezone
 from sqlalchemy import DateTime, ForeignKey, LargeBinary, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
+from app.core.tenancy import TenantMixin, tenant_atual
+
 
 def agora() -> datetime:
     return datetime.now(timezone.utc)
@@ -13,7 +15,7 @@ class Base(DeclarativeBase):
     type_annotation_map = {datetime: DateTime(timezone=True)}
 
 
-class HypervisorConnection(Base):
+class HypervisorConnection(TenantMixin, Base):
     __tablename__ = "hypervisor_connections"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -30,7 +32,7 @@ class HypervisorConnection(Base):
     criado_em: Mapped[datetime] = mapped_column(default=agora)
 
 
-class Host(Base):
+class Host(TenantMixin, Base):
     __tablename__ = "hosts"
     __table_args__ = (UniqueConstraint("connection_id", "external_id"),)
 
@@ -45,7 +47,7 @@ class Host(Base):
     status: Mapped[str] = mapped_column(String(32))
 
 
-class VirtualMachine(Base):
+class VirtualMachine(TenantMixin, Base):
     __tablename__ = "virtual_machines"
     __table_args__ = (UniqueConstraint("connection_id", "external_id"),)
 
@@ -63,7 +65,7 @@ class VirtualMachine(Base):
     ultima_sincronizacao: Mapped[datetime | None]
 
 
-class Metric(Base):
+class Metric(TenantMixin, Base):
     """Hypertable do TimescaleDB (criada na migration). PK composta inclui o tempo, como o Timescale exige."""
     __tablename__ = "metrics"
 
@@ -73,10 +75,10 @@ class Metric(Base):
     valor: Mapped[float]
 
 
-class Incident(Base):
+class Incident(TenantMixin, Base):
     __tablename__ = "incidents"
     # external_id = id do evento na origem (ex.: eventid do Zabbix); permite resolver/atualizar sem duplicar
-    __table_args__ = (UniqueConstraint("origem", "external_id"),)
+    __table_args__ = (UniqueConstraint("tenant_id", "origem", "external_id"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     vm_id: Mapped[int | None] = mapped_column(ForeignKey("virtual_machines.id", ondelete="SET NULL"))
@@ -91,7 +93,7 @@ class Incident(Base):
     resolvido_em: Mapped[datetime | None]
 
 
-class Recommendation(Base):
+class Recommendation(TenantMixin, Base):
     __tablename__ = "recommendations"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -116,10 +118,69 @@ class Recommendation(Base):
     erro: Mapped[str | None] = mapped_column(Text)
 
 
-class AppSetting(Base):
-    """Configurações editáveis pela interface (Zabbix, provedor de IA...). Valor JSON criptografado."""
+class AppSetting(TenantMixin, Base):
+    """Configurações editáveis pela interface (Zabbix, IA, SSO...), por empresa. Valor JSON criptografado."""
     __tablename__ = "app_settings"
 
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), primary_key=True,
+                                           default=tenant_atual)
     chave: Mapped[str] = mapped_column(String(64), primary_key=True)
     valor_criptografado: Mapped[bytes] = mapped_column(LargeBinary)
     atualizado_em: Mapped[datetime] = mapped_column(default=agora, onupdate=agora)
+
+
+class Tenant(Base):
+    """Empresa cliente. Sem TenantMixin: o login precisa achar a empresa antes de existir tenant no contexto."""
+    __tablename__ = "tenants"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    nome: Mapped[str] = mapped_column(String(160))
+    slug: Mapped[str] = mapped_column(String(64), unique=True)
+    estado: Mapped[str] = mapped_column(String(16), default="trial")  # trial|ativo|carencia|bloqueado|cancelado
+    trial_ate: Mapped[datetime | None]
+    dek_cifrada: Mapped[bytes] = mapped_column(LargeBinary)  # chave de dados da empresa, cifrada pela KEK
+    criado_em: Mapped[datetime] = mapped_column(default=agora)
+
+
+class Usuario(Base):
+    __tablename__ = "usuarios"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tenant_id: Mapped[int | None] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)  # None = dono
+    email: Mapped[str] = mapped_column(String(255), unique=True)  # sempre minúsculo; no Lab migrado pode ser o login antigo
+    nome: Mapped[str | None] = mapped_column(String(160))
+    senha_hash: Mapped[str | None] = mapped_column(String(255))  # None = só entra pelo Google
+    google_sub: Mapped[str | None] = mapped_column(String(64), unique=True)
+    papel: Mapped[str] = mapped_column(String(16), default="admin")  # admin | leitura | dono
+    email_confirmado: Mapped[bool] = mapped_column(default=False)
+    criado_em: Mapped[datetime] = mapped_column(default=agora)
+
+
+class Sessao(Base):
+    __tablename__ = "sessoes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    usuario_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id", ondelete="CASCADE"), index=True)
+    tenant_id: Mapped[int | None] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    email: Mapped[str] = mapped_column(String(255))
+    papel: Mapped[str] = mapped_column(String(16))
+    origem: Mapped[str] = mapped_column(String(16))  # local | google | sso
+    ip: Mapped[str | None] = mapped_column(String(64))
+    criado_em: Mapped[datetime] = mapped_column(default=agora)
+    ultimo_uso: Mapped[datetime] = mapped_column(default=agora)
+
+
+class TokenUso(Base):
+    """Token de uso único (confirmar e-mail, convite). Só o hash SHA-256 fica no banco."""
+    __tablename__ = "tokens_uso"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tipo: Mapped[str] = mapped_column(String(16))  # confirmar | convite
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"))
+    email: Mapped[str] = mapped_column(String(255))
+    papel: Mapped[str | None] = mapped_column(String(16))
+    usuario_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id", ondelete="CASCADE"))
+    expira_em: Mapped[datetime]
+    usado_em: Mapped[datetime | None]

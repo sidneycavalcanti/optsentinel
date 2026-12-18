@@ -1,4 +1,5 @@
 """Configurações salvas pela interface (tabela app_settings, valor criptografado)."""
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -6,13 +7,17 @@ from app.core.crypto import decrypt_json, encrypt_json
 from app.core.models import AppSetting
 
 
+def _row(db: Session, chave: str) -> AppSetting | None:
+    return db.scalar(select(AppSetting).where(AppSetting.chave == chave))
+
+
 def ler(db: Session, chave: str) -> dict | None:
-    row = db.get(AppSetting, chave)
+    row = _row(db, chave)
     return decrypt_json(row.valor_criptografado) if row else None
 
 
 def gravar(db: Session, chave: str, valor: dict) -> None:
-    row = db.get(AppSetting, chave)
+    row = _row(db, chave)
     if row:
         row.valor_criptografado = encrypt_json(valor)
     else:
@@ -21,7 +26,7 @@ def gravar(db: Session, chave: str, valor: dict) -> None:
 
 
 def apagar(db: Session, chave: str) -> None:
-    if row := db.get(AppSetting, chave):
+    if row := _row(db, chave):
         db.delete(row)
         db.commit()
 

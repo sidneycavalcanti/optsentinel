@@ -11,6 +11,9 @@ class Settings(BaseSettings):
     scheduler_enabled: bool = True
     ia_analise_cron: str = "0 9 * * *"  # UTC
     auth_enabled: bool = True  # login obrigatório nas rotas /api (desligar só em teste)
+    trial_dias: int = 30
+    tenant_sem_auth: int = 1  # empresa usada quando AUTH_ENABLED=false (só testes)
+    tenant_webhook: int = 1  # empresa do webhook de incidentes com WEBHOOK_TOKEN global (Lab) até o coletor (plano 2)
 
     # Webhook de incidentes: sem token configurado, o endpoint recusa tudo.
     webhook_token: str | None = None

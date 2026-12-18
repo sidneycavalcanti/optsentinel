@@ -15,6 +15,16 @@ import pytest  # noqa: E402
 
 @pytest.fixture(scope="session", autouse=True)
 def _schema():
-    from app.core.db import engine
-    from app.core.models import Base
+    from app.core.db import SessionLocal, engine
+    from app.core.models import Base, Tenant
     Base.metadata.create_all(engine)
+    with SessionLocal() as db:
+        db.add(Tenant(id=1, nome="Lab", slug="lab", estado="ativo", dek_cifrada=b""))
+        db.commit()
+
+
+@pytest.fixture(autouse=True)
+def tenant1():
+    from app.core.tenancy import usar_tenant
+    with usar_tenant(1):
+        yield 1
