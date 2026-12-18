@@ -10,9 +10,9 @@ from app.core.config import settings
 
 
 def test_ida_e_volta_e_formato():
-    blob = crypto.encrypt_json({"senha": "s3"}, "conexao")
-    assert blob[:1] == b"\x02" and b"s3" not in blob
-    assert crypto.decrypt_json(blob, "conexao") == {"senha": "s3"}
+    blob = crypto.encrypt_json({"senha": "segredo-bem-longo-123"}, "conexao")
+    assert blob[:1] == b"\x02" and b"segredo-bem-longo" not in blob
+    assert crypto.decrypt_json(blob, "conexao") == {"senha": "segredo-bem-longo-123"}
 
 
 def test_aad_prende_tenant_e_campo():
