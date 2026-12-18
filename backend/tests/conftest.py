@@ -11,6 +11,7 @@ os.environ["DATABASE_URL"] = f"sqlite:///{tempfile.mkdtemp()}/test.db"
 os.environ["SCHEDULER_ENABLED"] = "false"
 os.environ["AUTH_ENABLED"] = "false"  # test_auth.py liga de novo
 os.environ["WEBHOOK_TOKEN"] = "segredo-teste"
+os.environ["HIBP_ENABLED"] = "false"
 
 import pytest  # noqa: E402
 

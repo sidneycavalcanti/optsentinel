@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     # KEKs versionadas: "1:<base64 de 32 bytes>,2:<...>". A maior versão cifra; todas decifram.
     # Vazio = v1 derivada da ENCRYPTION_KEY (HKDF), para o lab subir sem variável nova.
     master_keys: str | None = None
+    hibp_enabled: bool = True  # checa senha nova no Have I Been Pwned (k-anonymity)
     metrics_poll_interval_minutes: int = 5
     scheduler_enabled: bool = True
     ia_analise_cron: str = "0 9 * * *"  # UTC
