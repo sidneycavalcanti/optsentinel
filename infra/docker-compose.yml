@@ -28,7 +28,9 @@ services:
     env_file:
       - .env
     environment:
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-optsentinel}:${POSTGRES_PASSWORD:-change-me}@db:5432/${POSTGRES_DB:-optsentinel}
+      DATABASE_URL: postgresql+psycopg://os_app:${APP_DB_PASSWORD:-app-dev}@db:5432/${POSTGRES_DB:-optsentinel}
+      MIGRATE_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-optsentinel}:${POSTGRES_PASSWORD:-change-me}@db:5432/${POSTGRES_DB:-optsentinel}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-app-dev}
       REDIS_URL: redis://redis:6379/0
     ports:
       - "8000:8000"

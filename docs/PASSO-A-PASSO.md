@@ -34,7 +34,12 @@ cp .env.example .env
 Preencha no `.env` (os comandos de geração estão comentados no próprio arquivo):
 
 - `POSTGRES_PASSWORD`: senha aleatória (ex.: `openssl rand -hex 16`).
-- `ENCRYPTION_KEY`: chave Fernet. Criptografa as credenciais no banco. **Guarde-a**: sem ela as conexões salvas não abrem mais.
+- `APP_DB_PASSWORD`: senha do papel `os_app`, com que o app fala com o banco (ele não enxerga dados de outra empresa).
+- `ENCRYPTION_KEY`: chave Fernet antiga. Continua necessária para migrar dados antigos.
+- `MASTER_KEYS`: chave mestra (AES-256-GCM, uma chave por empresa embrulhada por ela). **Guarde-a fora do servidor**:
+  sem ela as credenciais salvas não abrem mais.
+- `PUBLIC_URL`: endereço https do app (links de e-mail e retorno do Google). `SMTP_*` para enviar e-mails;
+  `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` para o botão "Entrar com Google" (opcionais).
 - `WEBHOOK_TOKEN`: só se for receber incidentes por webhook.
 
 Suba:
@@ -48,25 +53,32 @@ Abra `http://<servidor>:8095`. Outra porta: `PORTA=9000` no `.env`.
 
 O compose de produção não expõe banco nem backend: o navegador fala só com o frontend, que repassa `/api/*` ao backend (sem CORS, funciona atrás de proxy/Coolify). As migrações (`alembic upgrade head`) rodam sozinhas a cada subida.
 
-**Atualizar** depois de um `git push`:
+**Atualizar** depois de um `git push`. **Antes de atualizar para a versão multiempresa (migration 0007), faça o
+backup abaixo**: ela move tudo para a empresa 1 "Lab", recriptografa as credenciais e não tem volta (`downgrade` recusa).
+Acrescente antes ao `.env` `APP_DB_PASSWORD` e `MASTER_KEYS`.
 
 ```bash
 cd optsentinel && git pull && cd infra && docker compose -p optsentinel -f docker-compose.prod.yml up -d --build
 ```
 
-**Backup do banco**: `docker exec optsentinel-db-1 pg_dump -U optsentinel optsentinel > optsentinel.sql` (mais o `.env`, por causa da `ENCRYPTION_KEY`).
+**Backup do banco**: `docker exec optsentinel-db-1 pg_dump -U optsentinel optsentinel > optsentinel.sql` (mais o `.env`, por causa da `ENCRYPTION_KEY` e da `MASTER_KEYS`).
 
 Para desenvolvimento local continua valendo o `docker-compose.yml` (hot-reload, simulador de vCenter com `--profile sim`), ver README.
 
 ## 2. Primeiro acesso e login
 
 1. Abra o app: sem sessão, ele manda para `/login`.
-2. **Primeiro acesso**: a tela pede para criar o **administrador** (usuário + senha de no mínimo 8 caracteres). Isso só
-   acontece uma vez; depois a tela vira login normal. Faça isso logo após instalar, antes de expor o app.
-3. Trocar a senha: **Configurações → Minha senha**. Sair: botão **Sair** no canto superior direito.
+2. **Criar conta**: em **Teste grátis por 30 dias** (`/cadastro`) informe empresa, e-mail e senha (mínimo 12
+   caracteres; senhas que já vazaram são recusadas) e clique no link que chega por e-mail. Ou use **Cadastrar com
+   Google**. Cada cadastro cria uma empresa nova, isolada das outras, em teste de 30 dias.
+3. **Instalação que já existia**: a migração põe tudo na empresa 1 "Lab"; entre com o mesmo usuário e senha de antes
+   (no campo E-mail) e troque a senha por uma de 12+ caracteres.
+4. **Mais pessoas**: **Configurações → Usuários → Convidar** (papel `admin` ou `leitura`, que só consulta).
+5. Trocar a senha ou **Sair de todos os dispositivos**: **Configurações → Minha senha**.
 
-A sessão dura 12 horas (cookie httpOnly assinado). Todas as rotas `/api` exigem login, exceto `/api/health` e o
-webhook de incidentes, que usa o próprio token (`X-Webhook-Token`). Senhas são guardadas com scrypt; tokens e segredos
+A sessão fica no servidor (cookie `__Host-` httpOnly, 12 h, revogável) e toda escrita leva token CSRF. Todas as rotas
+`/api` exigem login, exceto `/api/health`, cadastro/convite e o webhook de incidentes, que usa o próprio token
+(`X-Webhook-Token`; os incidentes vão para a empresa `TENANT_WEBHOOK`, padrão 1). Senhas são guardadas com Argon2id; tokens e segredos
 (Proxmox, Zabbix, SSO) ficam criptografados no banco, nunca voltam para a tela e os campos têm o botão de olho para
 conferir o que foi digitado.
 

@@ -22,7 +22,7 @@ Passo a passo completo, do zero ao uso (hypervisor, Zabbix, capacidade): **[docs
 
 ```bash
 git clone https://github.com/sidneycavalcanti/optsentinel.git && cd optsentinel/infra
-cp .env.example .env   # preencha POSTGRES_PASSWORD e ENCRYPTION_KEY
+cp .env.example .env   # preencha POSTGRES_PASSWORD, APP_DB_PASSWORD, ENCRYPTION_KEY e MASTER_KEYS
 docker compose -p optsentinel -f docker-compose.prod.yml up -d --build   # http://<servidor>:8095
 # com LiteLLM no mesmo servidor: acrescente -f docker-compose.litellm.yml
 ```

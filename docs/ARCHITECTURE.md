@@ -121,7 +121,7 @@ Fonte flexível por design — três caminhos, todos alimentando a mesma tabela 
 
 ## Segurança de credenciais
 
-- Todas as credenciais (senha de vCenter, API keys de IA) são criptografadas com Fernet (chave simétrica lida de variável de ambiente `ENCRYPTION_KEY`, nunca hardcoded).
+- Todas as credenciais (senha de vCenter, API keys de IA) são criptografadas com AES-256-GCM em envelope: cada empresa tem a sua chave (DEK), guardada embrulhada pela chave mestra (`MASTER_KEYS`, versionada para rotação); o AAD amarra o texto cifrado à empresa e ao campo. `ENCRYPTION_KEY` (Fernet) só é lida para migrar dados antigos.
 - `.env` nunca vai para o Git — só `.env.example` com os nomes das variáveis.
 - Em produção (fora do localhost), recomendar sempre HTTPS na frente (ex: Coolify já cuida disso automaticamente com Let's Encrypt).
 
@@ -164,6 +164,20 @@ Fonte flexível por design — três caminhos, todos alimentando a mesma tabela 
   `month` (pontos de 30 min), então o dimensionamento já sai com confiança no primeiro dia. VMware (realtime) e
   Hyper-V seguem só com o recente.
 - `hosts.cpu_cores` (núcleos físicos) adicionado para a razão vCPU:pCPU.
+
+## Multiempresa (SaaS, 17/12/2026)
+
+Spec: `docs/superpowers/specs/2026-12-17-saas-multitenant-design.md`.
+
+- Tabelas compartilhadas com `tenant_id`. Duas camadas: o ORM filtra toda consulta pela empresa do contexto
+  (`core/tenancy.py`, ContextVar + `with_loader_criteria`; sem empresa no contexto, a consulta não roda) e o
+  Postgres tem RLS por `app.tenant` (migration 0007). O app conecta como `os_app` (sem BYPASSRLS); só a migration usa o dono.
+- Jobs agendados rodam uma vez por empresa (`scheduler.por_empresa`).
+- Cadastro self-service com confirmação por e-mail, convites, login com Google (OIDC + PKCE) e SSO por empresa (`/login?empresa=slug`).
+- Senhas com Argon2id (hash scrypt antigo é trocado no próximo login), mínimo 12, checagem no HIBP. Sessões no
+  servidor (tabela `sessoes`), revogáveis; CSRF double-submit (`os_csrf` + `x-csrf-token`).
+- Frontend: CSP com nonce por resposta, HSTS, COOP/CORP e Permissions-Policy.
+- `infra/test-pg.sh` sobe um Timescale descartável, aplica as migrations com dados no formato antigo e testa o RLS.
 
 ## Segurança (revisão de 11/12/2026)
 

@@ -66,7 +66,7 @@ export default function LoginPage() {
           <form onSubmit={entrar} className="space-y-3">
             <div className="space-y-1.5">
               <Label htmlFor="email">E-mail</Label>
-              <Input id="email" type="email" autoComplete="username" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required autoFocus />
+              <Input id="email" inputMode="email" autoComplete="username" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required autoFocus />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="senha">Senha</Label>
